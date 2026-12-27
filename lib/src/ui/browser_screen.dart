@@ -235,7 +235,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
         case ResourceActivation.viewImage:
           _openImage(res, [res]);
         case ResourceActivation.playVideo:
-          _openVideo(res);
+          unawaited(_openVideo(res));
         case ResourceActivation.viewText:
           _openText(res);
       }
@@ -284,7 +284,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
       case ResourceActivation.viewImage:
         _openImage(item, all);
       case ResourceActivation.playVideo:
-        _openVideo(item);
+        unawaited(_openVideo(item));
       case ResourceActivation.viewText:
         _openText(item);
       case ResourceActivation.openExternally:
@@ -325,7 +325,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
   Future<void> _openVideo(FbResource item) async {
     final url = await _client.mediaStreamUri(item.path);
     if (!mounted) return;
-    Navigator.of(context).push(MaterialPageRoute(
+    unawaited(Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => VideoPlayerScreen(
         url: url,
         headers: _client.authHeaders,
@@ -335,7 +335,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
         actions: _actions,
         onChanged: _refreshAfterChange,
       ),
-    ));
+    )));
   }
 
   void _handleLongPress(FbResource item, List<FbResource> all) {

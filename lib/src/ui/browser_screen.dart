@@ -1349,6 +1349,34 @@ class _GalleryTile extends StatelessWidget {
                     Icon(Icons.play_circle_fill, color: Colors.white, size: 40),
               ),
             ),
+          // Video thumbnails alone don't identify the film: caption the
+          // tile with its name over a bottom gradient for legibility.
+          if (item.isVideo)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: IgnorePointer(
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(6, 14, 6, 5),
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Colors.transparent, Colors.black87],
+                    ),
+                  ),
+                  child: Text(
+                    _displayName(item.name),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                        color: Colors.white, fontSize: 12, height: 1.2),
+                  ),
+                ),
+              ),
+            ),
         ],
       );
     } else {
@@ -1403,6 +1431,12 @@ class _GalleryTile extends StatelessWidget {
           ),
       ],
     );
+  }
+
+  /// File name without its extension, for media captions.
+  static String _displayName(String name) {
+    final dot = name.lastIndexOf('.');
+    return dot > 0 ? name.substring(0, dot) : name;
   }
 
   Widget _labelled(Color bg, IconData icon, String name) => Container(

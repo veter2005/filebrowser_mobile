@@ -7,7 +7,14 @@ enum SortKey { name, size, modified }
 /// open the in-app image/video viewer, or hand a non-media file off to a native
 /// Android app via open-with. Kept widget-free so the routing decision is pure
 /// and unit-testable (see [FbResource.activation]).
-enum ResourceActivation { openFolder, viewImage, playVideo, viewText, openExternally }
+enum ResourceActivation {
+  openFolder,
+  viewImage,
+  playVideo,
+  playAudio,
+  viewText,
+  openExternally
+}
 
 /// Human-readable byte size, e.g. `512 B`, `1.5 KB`, `2.0 GB`.
 ///
@@ -196,6 +203,7 @@ class FbResource {
     if (isDir) return ResourceActivation.openFolder;
     if (isImage) return ResourceActivation.viewImage;
     if (isVideo) return ResourceActivation.playVideo;
+    if (isAudio) return ResourceActivation.playAudio;
     if (isText) return ResourceActivation.viewText;
     return ResourceActivation.openExternally;
   }

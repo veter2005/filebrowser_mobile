@@ -235,6 +235,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
         case ResourceActivation.viewImage:
           _openImage(res, [res]);
         case ResourceActivation.playVideo:
+      case ResourceActivation.playAudio:
           unawaited(_openVideo(res));
         case ResourceActivation.viewText:
           _openText(res);
@@ -284,6 +285,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
       case ResourceActivation.viewImage:
         _openImage(item, all);
       case ResourceActivation.playVideo:
+        case ResourceActivation.playAudio:
         unawaited(_openVideo(item));
       case ResourceActivation.viewText:
         _openText(item);

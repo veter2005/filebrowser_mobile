@@ -77,7 +77,9 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
         _cacheTick = Timer.periodic(const Duration(seconds: 2), (_) {
           if (mounted) setState(() {});
         });
-        video = VideoPlayerController.networkUrl(proxy.url);
+        video = VideoPlayerController.networkUrl(proxy.url,
+            videoPlayerOptions:
+                VideoPlayerOptions(allowBackgroundPlayback: _isAudio));
       } else {
         video = VideoPlayerController.networkUrl(widget.url,
             httpHeaders: widget.headers);
@@ -93,14 +95,23 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
           videoPlayerController: video,
           autoPlay: true,
           looping: false,
-          aspectRatio: video.value.aspectRatio,
-          allowFullScreen: true,
+          aspectRatio: _isAudio ? 1 : video.value.aspectRatio,
+          allowFullScreen: !_isAudio,
+          // Audio has no picture: show a cover glyph and keep the controls
+          // on screen instead of auto-hiding them over an empty frame.
+          overlay: _isAudio
+              ? const Center(child: Icon(Icons.music_note, size: 140))
+              : null,
+          hideControlsTimer:
+              _isAudio ? const Duration(days: 1) : const Duration(seconds: 3),
         );
       });
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
     }
   }
+
+  bool get _isAudio => widget.resource?.isAudio ?? false;
 
   static String _gb(int b) => (b / (1 << 30)).toStringAsFixed(1);
 

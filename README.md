@@ -1,7 +1,7 @@
 # Filebrowser Quantum Android app — Flutter client for your self-hosted file server
 
-[![CI](https://github.com/jjshoots/filebrowser_mobile/actions/workflows/ci.yml/badge.svg)](https://github.com/jjshoots/filebrowser_mobile/actions/workflows/ci.yml)
-[![Latest release](https://img.shields.io/github/v/release/jjshoots/filebrowser_mobile)](https://github.com/jjshoots/filebrowser_mobile/releases/latest)
+[![CI](https://github.com/veter2005/filebrowser_mobile/actions/workflows/ci.yml/badge.svg)](https://github.com/veter2005/filebrowser_mobile/actions/workflows/ci.yml)
+[![Build APK](https://github.com/veter2005/filebrowser_mobile/actions/workflows/build-apk.yml/badge.svg)](https://github.com/veter2005/filebrowser_mobile/actions/workflows/build-apk.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
 An Android app for [Filebrowser Quantum](https://github.com/gtsteffaniak/filebrowser) —
@@ -13,6 +13,59 @@ share-into-app, and open-with hand-off.
 
 Built and tested with **Flutter 3.44.4 / Dart 3.12** (`flutter analyze` is
 clean and the test suite is green).
+
+## About this fork
+
+This is a fork of [jjshoots/filebrowser_mobile](https://github.com/jjshoots/filebrowser_mobile)
+adapted to **Filebrowser Quantum v2.1.0** and extended with a media player.
+It was tested on a **Pixel 8 Pro (Android 17)** against a v2.1.0 server.
+
+### Quantum v2 compatibility fixes
+
+- **Video/audio streaming.** v2 answers inline `resources/download` for
+  media with 403 (`use /media/stream for audio and video`). The app now gets
+  the file's `viewToken` from `GET /api/resources` and plays from
+  `GET /api/media/stream`. v1 servers without a token keep the old URL.
+- **Range-only stream.** `media/stream` serves only `Range` requests capped
+  at 4 MiB (416 otherwise). A loopback proxy on `127.0.0.1` gives the player one
+  continuous resource and fetches the 4 MiB ranges upstream.
+- **Search.** v2 requires `scope=<source>:<path>`; a bare path gives 400.
+
+### Media features
+
+- **Read-ahead disk cache** (`cache/media_cache`). Six parallel workers keep
+  downloading ahead of the playback position, **also while paused**, up to
+  3 GiB ahead for video and 512 MiB for audio. Cached chunks survive
+  reopening a file; the total cache is capped at 8 GiB (LRU). The video player
+  shows `Cache <cached> / <total> GB`.
+- **Video tiles are captioned** with the file name in the grid.
+- **Audio player** (FLAC, MP3, M4A, AAC, WAV, OGG, Opus, …):
+  - the folder's audio files form the playlist: track list with the current
+    track highlighted, tap to switch, previous/next, auto-advance;
+  - album art, title, artist and album · year from
+    `GET /api/media/metadata` (tags in the list, cover for the current track);
+  - a 32-band visual equalizer driven by the live FFT from Android's
+    `Visualizer`. It needs the RECORD_AUDIO permission, but nothing is recorded.
+    If the permission is denied it shows a decorative animation;
+  - background playback.
+- **Source switching.** On multi-source servers, back at a source root opens
+  the source selector instead of leaving the app. A leading app-bar button and
+  a menu entry open it too, and the root breadcrumb shows the source name.
+
+### Builds
+
+`.github/workflows/build-apk.yml` runs analyze and unit tests and uploads a
+debug APK artifact (`app-debug`) on every push. Debug builds are signed with a
+committed debug keystore (`android/app/debug.keystore`, standard public
+`android`/`android` credentials, **debug only**), so new builds install as
+updates. Release signing is unchanged (`key.properties`).
+
+### Not done yet
+
+- Lock-screen / notification media controls.
+- Integration tests in CI still target Quantum v1.4.0, not v2.1.0.
+- Search with `source:path` scope is not verified against v1 servers.
+- `targetSdk` is still 36.
 
 ## Install
 
@@ -110,7 +163,9 @@ passed as query parameters (not URL segments), and every path-scoped call carrie
 | New folder   | `POST /api/resources?path=<p>&source=<S>&isDir=true` (409 if the path exists) |
 | Delete       | `DELETE /api/resources?path=<p>&source=<S>`                               |
 | Move / copy  | `PATCH /api/resources`, JSON `{action, items:[{fromSource,fromPath,toSource,toPath}], overwrite, rename}` |
-| Search       | `GET /api/tools/search?query=<q>&sources=<S>&scope=<base/>` → JSON array  |
+| Search       | `GET /api/tools/search?query=<q>&sources=<S>&scope=<S>:<base/>` → JSON array (v2 needs the `source:` prefix) |
+| Media stream | `GET /api/media/stream?source=<S>&file=<p>&viewToken=<t>` with `Range` (≤ 4 MiB per response); `viewToken` from `GET /api/resources?path=<file>` |
+| Media tags   | `GET /api/media/metadata?source=<S>&path=<p>[&albumArt=true]` → `{metadata:{title,artist,album,year,track,albumArt(base64)}}` |
 | Disk usage   | `GET /api/settings/sources` → per-source `usedAlt` / `total`             |
 | Shares       | `GET /api/share/list`, `GET/POST /api/share`, `DELETE /api/share?hash=…`  |
 | Settings     | `GET /api/settings` (admin-only capabilities/branding; degrades on 403)   |

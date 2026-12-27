@@ -82,8 +82,8 @@ void main() {
       expect(uri.path, '/api/tools/search');
       expect(uri.queryParameters['query'], 'rëport space');
       expect(uri.queryParameters['sources'], 'mydisk');
-      // scope is the base path with a guaranteed trailing slash.
-      expect(uri.queryParameters['scope'], '/My Photos/2024/');
+      // v2: scope is `source:path` with a guaranteed trailing slash.
+      expect(uri.queryParameters['scope'], 'mydisk:/My Photos/2024/');
       expect(hits.single.path, '/a.txt');
       expect(hits.single.source, 'mydisk');
     });

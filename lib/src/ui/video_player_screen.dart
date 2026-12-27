@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:chewie/chewie.dart';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../api/filebrowser_client.dart';
+import '../api/media_stream_proxy.dart';
 import '../api/models.dart';
 import 'error_display.dart';
 import 'file_details_sheet.dart';
@@ -48,6 +51,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   VideoPlayerController? _video;
   ChewieController? _chewie;
   String? _error;
+  MediaStreamProxy? _proxy;
+  Timer? _cacheTick;
 
   @override
   void initState() {
@@ -57,8 +62,28 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
 
   Future<void> _init() async {
     try {
-      final video =
-          VideoPlayerController.networkUrl(widget.url, httpHeaders: widget.headers);
+      // Quantum v2 media/stream serves only capped byte ranges; bridge it
+      // through a loopback proxy that presents one continuous resource.
+      final VideoPlayerController video;
+      if (widget.url.path.endsWith('/media/stream')) {
+        final q = widget.url.queryParameters;
+        final proxy = await MediaStreamProxy.start(
+          widget.url,
+          widget.headers,
+          // Stable per file; excludes the per-session viewToken.
+          cacheKey: '${widget.url.host}|${q['source']}|${q['file']}',
+        );
+        _proxy = proxy;
+        _cacheTick = Timer.periodic(const Duration(seconds: 2), (_) {
+          if (mounted) setState(() {});
+        });
+        video = VideoPlayerController.networkUrl(proxy.url,
+            videoPlayerOptions:
+                VideoPlayerOptions(allowBackgroundPlayback: _isAudio));
+      } else {
+        video = VideoPlayerController.networkUrl(widget.url,
+            httpHeaders: widget.headers);
+      }
       await video.initialize();
       if (!mounted) {
         await video.dispose();
@@ -70,8 +95,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
           videoPlayerController: video,
           autoPlay: true,
           looping: false,
-          aspectRatio: video.value.aspectRatio,
-          allowFullScreen: true,
+          aspectRatio: _isAudio ? 1 : video.value.aspectRatio,
+          allowFullScreen: !_isAudio,
+          // Audio has no picture: show a cover glyph and keep the controls
+          // on screen instead of auto-hiding them over an empty frame.
+          overlay: _isAudio
+              ? const Center(child: Icon(Icons.music_note, size: 140))
+              : null,
+          hideControlsTimer:
+              _isAudio ? const Duration(days: 1) : const Duration(seconds: 3),
         );
       });
     } catch (e) {
@@ -79,10 +111,16 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
     }
   }
 
+  bool get _isAudio => widget.resource?.isAudio ?? false;
+
+  static String _gb(int b) => (b / (1 << 30)).toStringAsFixed(1);
+
   @override
   void dispose() {
     _chewie?.dispose();
     _video?.dispose();
+    _cacheTick?.cancel();
+    _proxy?.close();
     super.dispose();
   }
 
@@ -102,7 +140,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
-        title: Text(widget.title, overflow: TextOverflow.ellipsis),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(widget.title, overflow: TextOverflow.ellipsis),
+            if (_proxy != null && _proxy!.totalBytes > 0)
+              Text(
+                'Cache ${_gb(_proxy!.cachedBytes)} / ${_gb(_proxy!.totalBytes)} GB',
+                style: Theme.of(context).textTheme.labelSmall,
+              ),
+          ],
+        ),
         actions: [
           if (widget.resource != null && widget.client != null)
             IconButton(

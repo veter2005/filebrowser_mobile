@@ -67,6 +67,30 @@ class AuthController extends ChangeNotifier {
   /// Source names offered on the [AuthStage.needsSource] selector.
   List<String> get availableSources => _availableSources;
 
+  int _sourceCount = 0;
+
+  /// Whether the server exposes more than one source (enables switching).
+  bool get hasMultipleSources => _sourceCount > 1;
+
+  /// Name of the source currently being browsed, if any.
+  String? get currentSource => _client?.source;
+
+  /// Returns from the browser to the source selector so the user can switch
+  /// sources without signing out.
+  Future<void> changeSource() async {
+    final client = _client;
+    if (client == null) return;
+    try {
+      final sources = await client.listSources();
+      _sourceCount = sources.length;
+      if (sources.length < 2) return;
+      _availableSources = sources.keys.toList();
+      _setStage(AuthStage.needsSource);
+    } catch (_) {
+      // Can't enumerate sources: stay where we are.
+    }
+  }
+
   Future<void> bootstrap() async {
     _setStage(AuthStage.busy);
     _stage =
@@ -212,6 +236,7 @@ class AuthController extends ChangeNotifier {
       _setStage(AuthStage.authenticated);
       return;
     }
+    _sourceCount = sources.length;
     if (saved != null && sources.containsKey(saved)) {
       client.setSource(saved);
       _setStage(AuthStage.authenticated);

@@ -270,7 +270,8 @@ void main() {
 
     test('pdf/audio and unknown types open externally', () {
       expect(res(name: 'd.pdf').activation, ResourceActivation.openExternally);
-      expect(res(name: 's.mp3').activation, ResourceActivation.openExternally);
+      expect(res(name: 's.mp3').activation, ResourceActivation.playAudio);
+      expect(res(name: 't.flac').activation, ResourceActivation.playAudio);
       expect(res(name: 'x.bin').activation, ResourceActivation.openExternally);
     });
   });

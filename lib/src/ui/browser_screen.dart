@@ -17,6 +17,7 @@ import '../data/preferences_store.dart';
 import '../transfers/transfer_record.dart';
 import '../transfers/transfer_service.dart';
 import '../transfers/upload_source.dart';
+import 'audio_player_screen.dart';
 import 'batch_ops.dart';
 import 'breadcrumbs.dart';
 import 'destination_picker.dart';
@@ -235,7 +236,9 @@ class _BrowserScreenState extends State<BrowserScreen> {
         case ResourceActivation.viewImage:
           _openImage(res, [res]);
         case ResourceActivation.playVideo:
-          _openVideo(res);
+          unawaited(_openVideo(res));
+        case ResourceActivation.playAudio:
+          _openAudio(res, [res]);
         case ResourceActivation.viewText:
           _openText(res);
       }
@@ -284,7 +287,9 @@ class _BrowserScreenState extends State<BrowserScreen> {
       case ResourceActivation.viewImage:
         _openImage(item, all);
       case ResourceActivation.playVideo:
-        _openVideo(item);
+        unawaited(_openVideo(item));
+      case ResourceActivation.playAudio:
+        _openAudio(item, all);
       case ResourceActivation.viewText:
         _openText(item);
       case ResourceActivation.openExternally:
@@ -322,10 +327,27 @@ class _BrowserScreenState extends State<BrowserScreen> {
     ));
   }
 
-  void _openVideo(FbResource item) {
-    Navigator.of(context).push(MaterialPageRoute(
+  /// Opens the audio player on [item] with every audio file of the current
+  /// folder ([all], in on-screen order) as its playlist.
+  void _openAudio(FbResource item, List<FbResource> all) {
+    final tracks = all.where((r) => r.isAudio).toList();
+    var index = tracks.indexWhere((r) => r.path == item.path);
+    if (index < 0) {
+      tracks.insert(0, item);
+      index = 0;
+    }
+    unawaited(Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) =>
+          AudioPlayerScreen(client: _client, tracks: tracks, initial: index),
+    )));
+  }
+
+  Future<void> _openVideo(FbResource item) async {
+    final url = await _client.mediaStreamUri(item.path);
+    if (!mounted) return;
+    unawaited(Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => VideoPlayerScreen(
-        url: _client.rawUri(item.path, inline: true),
+        url: url,
         headers: _client.authHeaders,
         title: item.name,
         resource: item,
@@ -333,7 +355,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
         actions: _actions,
         onChanged: _refreshAfterChange,
       ),
-    ));
+    )));
   }
 
   void _handleLongPress(FbResource item, List<FbResource> all) {
@@ -1013,11 +1035,17 @@ class _BrowserScreenState extends State<BrowserScreen> {
       // to unwind: selection mode exits first, then back walks up one
       // directory at a time. Only at the root (with no selection) does back
       // reach the OS and leave the app.
-      canPop: !selecting && _path == '/',
+      // At the root of a source on a multi-source server, back returns to
+      // the source selector instead of leaving the app.
+      canPop: !selecting &&
+          _path == '/' &&
+          !context.read<AuthController>().hasMultipleSources,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         if (selecting) {
           _selection.exit();
+        } else if (_path == '/') {
+          context.read<AuthController>().changeSource();
         } else {
           _goUp();
         }
@@ -1072,9 +1100,18 @@ class _BrowserScreenState extends State<BrowserScreen> {
   AppBar _browseAppBar(BuildContext context, FbUser? user) {
     final loc = _loc;
     return AppBar(
-      title: Breadcrumbs(path: _path, onTap: _open),
+      title: Breadcrumbs(
+          path: _path,
+          onTap: _open,
+          rootLabel: context.read<AuthController>().currentSource),
       leading: _path == '/'
-          ? null
+          ? (context.read<AuthController>().hasMultipleSources
+              ? IconButton(
+                  icon: const Icon(Icons.dns_outlined),
+                  tooltip: AppLocalizations.of(context).sourceSelectTitle,
+                  onPressed: () =>
+                      context.read<AuthController>().changeSource())
+              : null)
           : IconButton(
               icon: const Icon(Icons.arrow_back),
               tooltip: loc.browserUpTooltip,
@@ -1102,6 +1139,9 @@ class _BrowserScreenState extends State<BrowserScreen> {
         PopupMenuButton<String>(
           tooltip: loc.browserMoreOptionsTooltip,
           onSelected: (v) {
+            if (v == 'source') {
+              context.read<AuthController>().changeSource();
+            }
             if (v == 'status') _openStatus();
             if (v == 'shares') _openShares();
             if (v == 'dlfolder') _setDownloadFolder();
@@ -1109,6 +1149,9 @@ class _BrowserScreenState extends State<BrowserScreen> {
             if (v == 'forget') context.read<AuthController>().signOut(forget: true);
           },
           itemBuilder: (_) => [
+            if (context.read<AuthController>().hasMultipleSources)
+              PopupMenuItem(
+                  value: 'source', child: Text(loc.sourceSelectTitle)),
             PopupMenuItem(value: 'status', child: Text(loc.statusTitle)),
             PopupMenuItem(value: 'shares', child: Text(loc.sharesTitle)),
             PopupMenuItem(
@@ -1347,6 +1390,34 @@ class _GalleryTile extends StatelessWidget {
                     Icon(Icons.play_circle_fill, color: Colors.white, size: 40),
               ),
             ),
+          // Video thumbnails alone don't identify the film: caption the
+          // tile with its name over a bottom gradient for legibility.
+          if (item.isVideo)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: IgnorePointer(
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(6, 14, 6, 5),
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Colors.transparent, Colors.black87],
+                    ),
+                  ),
+                  child: Text(
+                    _displayName(item.name),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                        color: Colors.white, fontSize: 12, height: 1.2),
+                  ),
+                ),
+              ),
+            ),
         ],
       );
     } else {
@@ -1401,6 +1472,12 @@ class _GalleryTile extends StatelessWidget {
           ),
       ],
     );
+  }
+
+  /// File name without its extension, for media captions.
+  static String _displayName(String name) {
+    final dot = name.lastIndexOf('.');
+    return dot > 0 ? name.substring(0, dot) : name;
   }
 
   Widget _labelled(Color bg, IconData icon, String name) => Container(

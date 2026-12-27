@@ -347,6 +347,52 @@ class FileBrowserClient {
     return _scopedUri('resources/download', {'file': files, 'algo': algo});
   }
 
+  /// Audio/video tags from Quantum v2 `GET /api/media/metadata` (title,
+  /// artist, album, year, track and, with [albumArt], the embedded cover).
+  /// Returns null when the server has no metadata endpoint or no tags.
+  Future<FbMediaTags?> mediaMetadata(String path, {bool albumArt = false}) async {
+    await renewIfNeeded();
+    try {
+      final resp = await _dio.getUri(
+        _scopedUri('media/metadata',
+            {'path': path, if (albumArt) 'albumArt': 'true'}),
+        options: _authOptions(),
+      );
+      final data = resp.data;
+      final map = data is String ? jsonDecode(data) : data;
+      final meta = map is Map ? map['metadata'] : null;
+      if (meta is! Map) return null;
+      return FbMediaTags.fromJson(meta.cast<String, dynamic>());
+    } on DioException {
+      return null;
+    }
+  }
+
+  /// URL for in-app audio/video playback.
+  ///
+  /// Quantum v2 rejects inline `resources/download` for media
+  /// (`ErrUseMediaStream`, 403) and serves it from `media/stream`, which
+  /// needs a `viewToken` minted by `GET /api/resources` for the file.
+  /// Falls back to [rawUri] on servers that do not issue a view token (v1).
+  Future<Uri> mediaStreamUri(String path) async {
+    await renewIfNeeded();
+    try {
+      final resp = await _dio.getUri(
+        _scopedUri('resources', {'path': path}),
+        options: _authOptions(),
+      );
+      final data = resp.data;
+      final map = data is String ? jsonDecode(data) : data;
+      final token = map is Map ? map['viewToken'] : null;
+      if (token is String && token.isNotEmpty) {
+        return _scopedUri('media/stream', {'file': path, 'viewToken': token});
+      }
+    } on DioException {
+      // Older servers or transient errors: use the legacy inline URL.
+    }
+    return rawUri(path, inline: true);
+  }
+
   /// Fetches a file's raw bytes in one authenticated request (for small
   /// in-app previews — the text viewer caps what it asks for by the listed
   /// size; large transfers belong to the background downloader instead).
@@ -561,10 +607,13 @@ class FileBrowserClient {
   Future<List<FbSearchResult>> search(String scope, String query) async {
     await renewIfNeeded();
     var base = scope.endsWith('/') ? scope : '$scope/';
+    // Quantum v2 expects repeated `scope=sourceName:relativePath`; a bare
+    // path is rejected with 400. `sources` is kept for v1 servers.
+    final s = _source;
     final qp = <String, dynamic>{
       'query': query,
-      if (_source != null) 'sources': _source,
-      'scope': base,
+      if (s != null) 'sources': s,
+      'scope': (s != null && s.isNotEmpty) ? '$s:$base' : base,
     };
     final resp = await _dio.getUri(
       _endpoint('tools/search').replace(queryParameters: qp),

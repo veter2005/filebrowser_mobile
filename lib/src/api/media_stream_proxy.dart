@@ -27,7 +27,7 @@ class MediaStreamProxy {
   static const int chunkSize = 4 << 20;
 
   /// Parallel upstream connections used by the prefetcher.
-  static const int _workers = 2;
+  static const int _workers = 6;
 
   final HttpServer _server;
   final Uri _upstream;

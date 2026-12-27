@@ -322,10 +322,12 @@ class _BrowserScreenState extends State<BrowserScreen> {
     ));
   }
 
-  void _openVideo(FbResource item) {
+  Future<void> _openVideo(FbResource item) async {
+    final url = await _client.mediaStreamUri(item.path);
+    if (!mounted) return;
     Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => VideoPlayerScreen(
-        url: _client.rawUri(item.path, inline: true),
+        url: url,
         headers: _client.authHeaders,
         title: item.name,
         resource: item,

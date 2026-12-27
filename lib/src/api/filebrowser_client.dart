@@ -347,6 +347,31 @@ class FileBrowserClient {
     return _scopedUri('resources/download', {'file': files, 'algo': algo});
   }
 
+  /// URL for in-app audio/video playback.
+  ///
+  /// Quantum v2 rejects inline `resources/download` for media
+  /// (`ErrUseMediaStream`, 403) and serves it from `media/stream`, which
+  /// needs a `viewToken` minted by `GET /api/resources` for the file.
+  /// Falls back to [rawUri] on servers that do not issue a view token (v1).
+  Future<Uri> mediaStreamUri(String path) async {
+    await renewIfNeeded();
+    try {
+      final resp = await _dio.getUri(
+        _scopedUri('resources', {'path': path}),
+        options: _authOptions(),
+      );
+      final data = resp.data;
+      final map = data is String ? jsonDecode(data) : data;
+      final token = map is Map ? map['viewToken'] : null;
+      if (token is String && token.isNotEmpty) {
+        return _scopedUri('media/stream', {'file': path, 'viewToken': token});
+      }
+    } on DioException {
+      // Older servers or transient errors: use the legacy inline URL.
+    }
+    return rawUri(path, inline: true);
+  }
+
   /// Fetches a file's raw bytes in one authenticated request (for small
   /// in-app previews — the text viewer caps what it asks for by the listed
   /// size; large transfers belong to the background downloader instead).

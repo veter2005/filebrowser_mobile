@@ -586,10 +586,13 @@ class FileBrowserClient {
   Future<List<FbSearchResult>> search(String scope, String query) async {
     await renewIfNeeded();
     var base = scope.endsWith('/') ? scope : '$scope/';
+    // Quantum v2 expects repeated `scope=sourceName:relativePath`; a bare
+    // path is rejected with 400. `sources` is kept for v1 servers.
+    final s = _source;
     final qp = <String, dynamic>{
       'query': query,
-      if (_source != null) 'sources': _source,
-      'scope': base,
+      if (s != null) 'sources': s,
+      'scope': (s != null && s.isNotEmpty) ? '$s:$base' : base,
     };
     final resp = await _dio.getUri(
       _endpoint('tools/search').replace(queryParameters: qp),

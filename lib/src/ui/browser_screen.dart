@@ -1015,11 +1015,17 @@ class _BrowserScreenState extends State<BrowserScreen> {
       // to unwind: selection mode exits first, then back walks up one
       // directory at a time. Only at the root (with no selection) does back
       // reach the OS and leave the app.
-      canPop: !selecting && _path == '/',
+      // At the root of a source on a multi-source server, back returns to
+      // the source selector instead of leaving the app.
+      canPop: !selecting &&
+          _path == '/' &&
+          !context.read<AuthController>().hasMultipleSources,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         if (selecting) {
           _selection.exit();
+        } else if (_path == '/') {
+          context.read<AuthController>().changeSource();
         } else {
           _goUp();
         }
@@ -1074,9 +1080,18 @@ class _BrowserScreenState extends State<BrowserScreen> {
   AppBar _browseAppBar(BuildContext context, FbUser? user) {
     final loc = _loc;
     return AppBar(
-      title: Breadcrumbs(path: _path, onTap: _open),
+      title: Breadcrumbs(
+          path: _path,
+          onTap: _open,
+          rootLabel: context.read<AuthController>().currentSource),
       leading: _path == '/'
-          ? null
+          ? (context.read<AuthController>().hasMultipleSources
+              ? IconButton(
+                  icon: const Icon(Icons.dns_outlined),
+                  tooltip: AppLocalizations.of(context).sourceSelectTitle,
+                  onPressed: () =>
+                      context.read<AuthController>().changeSource())
+              : null)
           : IconButton(
               icon: const Icon(Icons.arrow_back),
               tooltip: loc.browserUpTooltip,
@@ -1104,6 +1119,9 @@ class _BrowserScreenState extends State<BrowserScreen> {
         PopupMenuButton<String>(
           tooltip: loc.browserMoreOptionsTooltip,
           onSelected: (v) {
+            if (v == 'source') {
+              context.read<AuthController>().changeSource();
+            }
             if (v == 'status') _openStatus();
             if (v == 'shares') _openShares();
             if (v == 'dlfolder') _setDownloadFolder();
@@ -1111,6 +1129,9 @@ class _BrowserScreenState extends State<BrowserScreen> {
             if (v == 'forget') context.read<AuthController>().signOut(forget: true);
           },
           itemBuilder: (_) => [
+            if (context.read<AuthController>().hasMultipleSources)
+              PopupMenuItem(
+                  value: 'source', child: Text(loc.sourceSelectTitle)),
             PopupMenuItem(value: 'status', child: Text(loc.statusTitle)),
             PopupMenuItem(value: 'shares', child: Text(loc.sharesTitle)),
             PopupMenuItem(

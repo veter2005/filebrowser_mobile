@@ -19,12 +19,6 @@ jobs:
           channel: stable
           flutter-version: 3.44.4
           cache: true
-      # Keep one debug signing key across runs so new APKs install as
-      # updates over previous ones (no uninstall / re-login on the phone).
-      - uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: debug-keystore-v1
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
       - run: flutter test --exclude-tags integration

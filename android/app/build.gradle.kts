@@ -41,6 +41,14 @@ android {
     }
 
     signingConfigs {
+        // Fixed, committed debug key (public android/android creds) so every
+        // CI debug APK installs as an update over the previous one.
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
         if (hasReleaseSigning) {
             create("release") {
                 keyAlias = keystoreProperties["keyAlias"] as String

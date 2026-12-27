@@ -4,6 +4,7 @@ import 'package:video_player/video_player.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../api/filebrowser_client.dart';
+import '../api/media_stream_proxy.dart';
 import '../api/models.dart';
 import 'error_display.dart';
 import 'file_details_sheet.dart';
@@ -48,6 +49,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   VideoPlayerController? _video;
   ChewieController? _chewie;
   String? _error;
+  MediaStreamProxy? _proxy;
 
   @override
   void initState() {
@@ -57,8 +59,17 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
 
   Future<void> _init() async {
     try {
-      final video =
-          VideoPlayerController.networkUrl(widget.url, httpHeaders: widget.headers);
+      // Quantum v2 media/stream serves only capped byte ranges; bridge it
+      // through a loopback proxy that presents one continuous resource.
+      final VideoPlayerController video;
+      if (widget.url.path.endsWith('/media/stream')) {
+        final proxy = await MediaStreamProxy.start(widget.url, widget.headers);
+        _proxy = proxy;
+        video = VideoPlayerController.networkUrl(proxy.url);
+      } else {
+        video = VideoPlayerController.networkUrl(widget.url,
+            httpHeaders: widget.headers);
+      }
       await video.initialize();
       if (!mounted) {
         await video.dispose();
@@ -83,6 +94,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   void dispose() {
     _chewie?.dispose();
     _video?.dispose();
+    _proxy?.close();
     super.dispose();
   }
 

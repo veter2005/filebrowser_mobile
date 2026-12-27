@@ -9,5 +9,6 @@ class MainActivity : FlutterFragmentActivity() {
         // super registers the generated plugins; skipping it loses them all.
         super.configureFlutterEngine(flutterEngine)
         LocalTreeChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
+        VisualizerChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
     }
 }

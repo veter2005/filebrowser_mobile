@@ -17,6 +17,7 @@ import '../data/preferences_store.dart';
 import '../transfers/transfer_record.dart';
 import '../transfers/transfer_service.dart';
 import '../transfers/upload_source.dart';
+import 'audio_player_screen.dart';
 import 'batch_ops.dart';
 import 'breadcrumbs.dart';
 import 'destination_picker.dart';
@@ -235,8 +236,9 @@ class _BrowserScreenState extends State<BrowserScreen> {
         case ResourceActivation.viewImage:
           _openImage(res, [res]);
         case ResourceActivation.playVideo:
-      case ResourceActivation.playAudio:
           unawaited(_openVideo(res));
+        case ResourceActivation.playAudio:
+          _openAudio(res, [res]);
         case ResourceActivation.viewText:
           _openText(res);
       }
@@ -285,8 +287,9 @@ class _BrowserScreenState extends State<BrowserScreen> {
       case ResourceActivation.viewImage:
         _openImage(item, all);
       case ResourceActivation.playVideo:
-        case ResourceActivation.playAudio:
         unawaited(_openVideo(item));
+      case ResourceActivation.playAudio:
+        _openAudio(item, all);
       case ResourceActivation.viewText:
         _openText(item);
       case ResourceActivation.openExternally:
@@ -322,6 +325,21 @@ class _BrowserScreenState extends State<BrowserScreen> {
         onChanged: _refreshAfterChange,
       ),
     ));
+  }
+
+  /// Opens the audio player on [item] with every audio file of the current
+  /// folder ([all], in on-screen order) as its playlist.
+  void _openAudio(FbResource item, List<FbResource> all) {
+    final tracks = all.where((r) => r.isAudio).toList();
+    var index = tracks.indexWhere((r) => r.path == item.path);
+    if (index < 0) {
+      tracks.insert(0, item);
+      index = 0;
+    }
+    unawaited(Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) =>
+          AudioPlayerScreen(client: _client, tracks: tracks, initial: index),
+    )));
   }
 
   Future<void> _openVideo(FbResource item) async {

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:chewie/chewie.dart';
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
@@ -50,6 +52,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   ChewieController? _chewie;
   String? _error;
   MediaStreamProxy? _proxy;
+  Timer? _cacheTick;
 
   @override
   void initState() {
@@ -63,8 +66,17 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
       // through a loopback proxy that presents one continuous resource.
       final VideoPlayerController video;
       if (widget.url.path.endsWith('/media/stream')) {
-        final proxy = await MediaStreamProxy.start(widget.url, widget.headers);
+        final q = widget.url.queryParameters;
+        final proxy = await MediaStreamProxy.start(
+          widget.url,
+          widget.headers,
+          // Stable per file; excludes the per-session viewToken.
+          cacheKey: '${widget.url.host}|${q['source']}|${q['file']}',
+        );
         _proxy = proxy;
+        _cacheTick = Timer.periodic(const Duration(seconds: 2), (_) {
+          if (mounted) setState(() {});
+        });
         video = VideoPlayerController.networkUrl(proxy.url);
       } else {
         video = VideoPlayerController.networkUrl(widget.url,
@@ -90,10 +102,13 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
     }
   }
 
+  static String _gb(int b) => (b / (1 << 30)).toStringAsFixed(1);
+
   @override
   void dispose() {
     _chewie?.dispose();
     _video?.dispose();
+    _cacheTick?.cancel();
     _proxy?.close();
     super.dispose();
   }
@@ -114,7 +129,18 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
-        title: Text(widget.title, overflow: TextOverflow.ellipsis),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(widget.title, overflow: TextOverflow.ellipsis),
+            if (_proxy != null && _proxy!.totalBytes > 0)
+              Text(
+                'Cache ${_gb(_proxy!.cachedBytes)} / ${_gb(_proxy!.totalBytes)} GB',
+                style: Theme.of(context).textTheme.labelSmall,
+              ),
+          ],
+        ),
         actions: [
           if (widget.resource != null && widget.client != null)
             IconButton(

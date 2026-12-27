@@ -347,6 +347,27 @@ class FileBrowserClient {
     return _scopedUri('resources/download', {'file': files, 'algo': algo});
   }
 
+  /// Audio/video tags from Quantum v2 `GET /api/media/metadata` (title,
+  /// artist, album, year, track and, with [albumArt], the embedded cover).
+  /// Returns null when the server has no metadata endpoint or no tags.
+  Future<FbMediaTags?> mediaMetadata(String path, {bool albumArt = false}) async {
+    await renewIfNeeded();
+    try {
+      final resp = await _dio.getUri(
+        _scopedUri('media/metadata',
+            {'path': path, if (albumArt) 'albumArt': 'true'}),
+        options: _authOptions(),
+      );
+      final data = resp.data;
+      final map = data is String ? jsonDecode(data) : data;
+      final meta = map is Map ? map['metadata'] : null;
+      if (meta is! Map) return null;
+      return FbMediaTags.fromJson(meta.cast<String, dynamic>());
+    } on DioException {
+      return null;
+    }
+  }
+
   /// URL for in-app audio/video playback.
   ///
   /// Quantum v2 rejects inline `resources/download` for media

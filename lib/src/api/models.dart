@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 // Data models mirroring File Browser's `/api/resources` responses.
 
 /// Sort dimensions, mirroring the File Browser web UI's column sorts.
@@ -458,5 +461,59 @@ class FbServerCaps {
       createUserDir: (json['createUserDir'] ?? false) as bool,
       name: (frontend?['name'] ?? json['name'] ?? '') as String,
     );
+  }
+}
+
+
+/// Media tags as reported by Quantum v2 `/api/media/metadata`.
+class FbMediaTags {
+  const FbMediaTags({
+    this.title,
+    this.artist,
+    this.album,
+    this.year,
+    this.track,
+    this.albumArt,
+  });
+
+  factory FbMediaTags.fromJson(Map<String, dynamic> json) {
+    String? str(String k) {
+      final v = json[k];
+      return v is String && v.trim().isNotEmpty ? v.trim() : null;
+    }
+
+    int? num(String k) {
+      final v = json[k];
+      return v is int && v > 0 ? v : null;
+    }
+
+    Uint8List? art;
+    final raw = json['albumArt'];
+    if (raw is String && raw.isNotEmpty) {
+      try {
+        art = base64Decode(raw);
+      } catch (_) {}
+    }
+    return FbMediaTags(
+      title: str('title'),
+      artist: str('artist'),
+      album: str('album'),
+      year: num('year'),
+      track: num('track'),
+      albumArt: art,
+    );
+  }
+
+  final String? title;
+  final String? artist;
+  final String? album;
+  final int? year;
+  final int? track;
+  final Uint8List? albumArt;
+
+  /// "Album · 2016" style line, or null when neither is known.
+  String? get albumLine {
+    final parts = [if (album != null) album!, if (year != null) '$year'];
+    return parts.isEmpty ? null : parts.join(' · ');
   }
 }

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -38,6 +39,8 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
   int _generation = 0;
   final _spectrum = _Spectrum();
   final _listController = ScrollController();
+  final Map<int, FbMediaTags> _tags = {};
+  final Map<int, Uint8List> _art = {};
 
   FbResource get _track => widget.tracks[_index];
 
@@ -46,7 +49,36 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
     super.initState();
     unawaited(_spectrum.start());
     unawaited(_load(_index));
+    unawaited(_loadTags());
   }
+
+  /// Fetches tags (without art) for the whole playlist, a few at a time.
+  Future<void> _loadTags() async {
+    var next = 0;
+    Future<void> worker() async {
+      while (mounted && next < widget.tracks.length) {
+        final i = next++;
+        final t = await widget.client.mediaMetadata(widget.tracks[i].path);
+        if (t != null && mounted) setState(() => _tags[i] = t);
+      }
+    }
+
+    await Future.wait([worker(), worker(), worker()]);
+  }
+
+  /// Fetches the embedded cover (and tags) for track [i] once.
+  Future<void> _loadArt(int i) async {
+    if (_art.containsKey(i)) return;
+    final t = await widget.client
+        .mediaMetadata(widget.tracks[i].path, albumArt: true);
+    if (t == null || !mounted) return;
+    setState(() {
+      _tags[i] = t;
+      if (t.albumArt != null) _art[i] = t.albumArt!;
+    });
+  }
+
+  String _trackTitle(int i) => _tags[i]?.title ?? _title(widget.tracks[i].name);
 
   @override
   void dispose() {
@@ -71,6 +103,7 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
       _proxy = null;
     });
     old?.removeListener(_onTick);
+    unawaited(_loadArt(i));
     unawaited(old?.dispose());
     unawaited(oldProxy?.close());
     try {
@@ -164,15 +197,53 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-            child: Text(_title(_track.name),
-                maxLines: 2,
-                textAlign: TextAlign.center,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.titleLarge),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+            child: Row(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: SizedBox(
+                    width: 112,
+                    height: 112,
+                    child: _art[_index] != null
+                        ? Image.memory(_art[_index]!,
+                            fit: BoxFit.cover, gaplessPlayback: true)
+                        : ColoredBox(
+                            color: scheme.surfaceContainerHighest,
+                            child: Icon(Icons.album,
+                                size: 64, color: scheme.onSurfaceVariant)),
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(_trackTitle(_index),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleLarge),
+                      if (_tags[_index]?.artist != null)
+                        Text(_tags[_index]!.artist!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.titleSmall),
+                      if (_tags[_index]?.albumLine != null)
+                        Text(_tags[_index]!.albumLine!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodySmall
+                                ?.copyWith(color: scheme.onSurfaceVariant)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
           SizedBox(
-            height: 160,
+            height: 110,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               child: AnimatedBuilder(
@@ -264,8 +335,12 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
                       ? const Icon(Icons.graphic_eq)
                       : Text('${i + 1}'.padLeft(2, '0'),
                           style: Theme.of(context).textTheme.labelLarge),
-                  title: Text(_title(t.name),
+                  title: Text(_trackTitle(i),
                       maxLines: 1, overflow: TextOverflow.ellipsis),
+                  subtitle: _tags[i]?.artist == null
+                      ? null
+                      : Text(_tags[i]!.artist!,
+                          maxLines: 1, overflow: TextOverflow.ellipsis),
                   trailing: Text(formatBytes(t.size),
                       style: Theme.of(context).textTheme.labelSmall),
                   onTap: current ? null : () => _load(i),

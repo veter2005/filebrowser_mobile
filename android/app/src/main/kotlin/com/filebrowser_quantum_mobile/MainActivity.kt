@@ -10,5 +10,6 @@ class MainActivity : FlutterFragmentActivity() {
         super.configureFlutterEngine(flutterEngine)
         LocalTreeChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
         VisualizerChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
+        MediaSessionChannel.register(flutterEngine.dartExecutor.binaryMessenger, this)
     }
 }

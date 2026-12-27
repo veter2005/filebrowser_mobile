@@ -40,6 +40,9 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
   final _listController = ScrollController();
   final Map<int, FbMediaTags> _tags = {};
   final Map<int, Uint8List> _art = {};
+  static const _session = MethodChannel('filebrowser_mobile/media_session');
+  String _sessionSig = '';
+  DateTime _sessionAt = DateTime(0);
 
   FbResource get _track => widget.tracks[_index];
 
@@ -49,6 +52,52 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
     unawaited(_spectrum.start());
     unawaited(_load(_index));
     unawaited(_loadTags());
+    _session.setMethodCallHandler(_onSessionCommand);
+  }
+
+  /// Lock-screen / notification transport controls.
+  Future<void> _onSessionCommand(MethodCall call) async {
+    if (call.method != 'command' || !mounted) return;
+    final args = (call.arguments as Map).cast<String, dynamic>();
+    final p = _player;
+    switch (args['action']) {
+      case 'play':
+        await p?.play();
+      case 'pause':
+        await p?.pause();
+      case 'next':
+        if (_index + 1 < widget.tracks.length) await _load(_index + 1);
+      case 'previous':
+        if (_index > 0) await _load(_index - 1);
+      case 'seek':
+        final ms = args['position'];
+        if (ms is int) await p?.seekTo(Duration(milliseconds: ms));
+    }
+  }
+
+  /// Pushes track info and state to the system media session; called on
+  /// every player tick but only sent on change (or every 5 s for position).
+  void _syncSession() {
+    final v = _player?.value;
+    final tags = _tags[_index];
+    final playing = v?.isPlaying ?? false;
+    final sig = '$_index|$playing|${tags?.title}|${_art[_index]?.length}'
+        '|${v?.duration.inSeconds}';
+    final now = DateTime.now();
+    if (sig == _sessionSig && now.difference(_sessionAt).inSeconds < 5) return;
+    _sessionSig = sig;
+    _sessionAt = now;
+    unawaited(_session.invokeMethod('update', {
+      'title': _trackTitle(_index),
+      'artist': tags?.artist,
+      'album': tags?.album,
+      'art': _art[_index],
+      'durationMs': v?.duration.inMilliseconds ?? 0,
+      'positionMs': v?.position.inMilliseconds ?? 0,
+      'playing': playing,
+      'hasPrevious': _index > 0,
+      'hasNext': _index + 1 < widget.tracks.length,
+    }).catchError((_) {}));
   }
 
   /// Fetches tags (without art) for the whole playlist, a few at a time.
@@ -82,6 +131,8 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
   @override
   void dispose() {
     _generation++;
+    _session.setMethodCallHandler(null);
+    unawaited(_session.invokeMethod('stop').catchError((_) {}));
     _player?.removeListener(_onTick);
     _player?.dispose();
     _proxy?.close();
@@ -160,6 +211,7 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
       _advancing = true;
       if (_index + 1 < widget.tracks.length) unawaited(_load(_index + 1));
     }
+    _syncSession();
     setState(() {});
   }
 

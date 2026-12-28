@@ -47,7 +47,9 @@ It was tested on a **Pixel 8 Pro (Android 17)** against a v2.1.0 server.
   - a 32-band visual equalizer driven by the live FFT from Android's
     `Visualizer`. It needs the RECORD_AUDIO permission, but nothing is recorded.
     If the permission is denied it shows a decorative animation;
-  - background playback.
+  - background playback with lock-screen / notification controls (play/pause,
+    previous/next, seek, cover) via a native MediaSession and a
+    `mediaPlayback` foreground service; headset buttons work too.
 - **Source switching.** On multi-source servers, back at a source root opens
   the source selector instead of leaving the app. A leading app-bar button and
   a menu entry open it too, and the root breadcrumb shows the source name.
@@ -62,7 +64,6 @@ updates. Release signing is unchanged (`key.properties`).
 
 ### Not done yet
 
-- Lock-screen / notification media controls.
 - Integration tests in CI still target Quantum v1.4.0, not v2.1.0.
 - Search with `source:path` scope is not verified against v1 servers.
 - `targetSdk` is still 36.

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -474,7 +475,10 @@ class FileBrowserClient {
       options: Options(
         headers: {
           ...?_bearer(),
-          ...chunkModeHeaders(offset: offset, totalSize: totalSize),
+          ...chunkModeHeaders(
+              offset: offset,
+              totalSize: totalSize,
+              session: uploadSessionId(path, totalSize)),
           Headers.contentLengthHeader: bytes.length,
           Headers.contentTypeHeader: 'application/octet-stream',
         },
@@ -491,12 +495,38 @@ class FileBrowserClient {
   /// back to a plain POST, which writes straight to the target. Used by
   /// [uploadChunk] and by the single-POST engine (one chunk of the whole
   /// file, so a cut upload never leaves a partial file).
+  ///
+  /// Quantum v2 also requires `X-File-Upload-Session` (400 "missing
+  /// X-File-Upload-Session" otherwise): every chunk of one upload must carry
+  /// the same id, which leases the target path between chunks. [session]
+  /// defaults to a random id, fine for a one-chunk POST; multi-chunk uploads
+  /// pass [uploadSessionId] so all chunks (and a resume) share it. v1 ignores
+  /// the header.
   static Map<String, String> chunkModeHeaders(
-          {required int offset, required int totalSize}) =>
+          {required int offset, required int totalSize, String? session}) =>
       {
         'X-File-Chunk-Offset': '$offset',
         'X-File-Total-Size': '$totalSize',
+        'X-File-Upload-Session': session ?? _randomSessionId(),
       };
+
+  /// Stable upload-session id for a chunked upload of [path] with
+  /// [totalSize] bytes: the same for every chunk and for a later resume.
+  static String uploadSessionId(String path, int totalSize) {
+    var h = 0x811c9dc5;
+    var g = 0x01000193;
+    for (final c in '$path|$totalSize'.codeUnits) {
+      h = ((h ^ c) * 0x01000193) & 0xFFFFFFFF;
+      g = ((g ^ c) * 0x811c9dc5) & 0xFFFFFFFF;
+    }
+    return 'fbm-${h.toRadixString(16).padLeft(8, '0')}'
+        '${g.toRadixString(16).padLeft(8, '0')}';
+  }
+
+  static String _randomSessionId() {
+    final r = Random.secure();
+    return 'fbm-${List.generate(12, (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0')).join()}';
+  }
 
   /// Signals a graceful pause for the chunked upload at [path]
   /// (`POST /api/resources/pause`). The server truncates the in-flight chunk

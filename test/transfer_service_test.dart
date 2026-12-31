@@ -122,10 +122,12 @@ void main() {
 
   group('single-POST in chunk mode', () {
     test('singlePostHeaders: auth + one chunk of the whole file', () {
-      expect(singlePostHeaders(token: 't', bytes: 42), {
-        'Authorization': 'Bearer t',
-        ...FileBrowserClient.chunkModeHeaders(offset: 0, totalSize: 42),
-      });
+      final h = singlePostHeaders(token: 't', bytes: 42);
+      expect(h['Authorization'], 'Bearer t');
+      expect(h['X-File-Chunk-Offset'], '0');
+      expect(h['X-File-Total-Size'], '42');
+      expect(h['X-File-Upload-Session'], startsWith('fbm-'));
+      expect(h.length, 4);
     });
 
     test('singlePostHeaders: the URI arm adds Content-Disposition', () {

@@ -61,9 +61,11 @@ void main() {
     final c = HttpClient();
     final req = await c.getUrl(u);
     client.authHeaders.forEach(req.headers.set);
+    // v2 answers 416 for a GET without Range; it may also close the
+    // connection while we read the error body.
     final resp = await req.close();
-    await resp.drain<void>();
-    c.close();
+    await resp.drain<void>().catchError((_) {});
+    c.close(force: true);
     expect(resp.statusCode, 416);
   });
 

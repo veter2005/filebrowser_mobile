@@ -36,7 +36,10 @@ It was tested on a **Pixel 8 Pro (Android 17)** against a v2.1.0 server.
 - **Read-ahead disk cache** (`cache/media_cache`). Six parallel workers keep
   downloading ahead of the playback position, **also while paused**, up to
   3 GiB ahead for video and 512 MiB for audio. Cached chunks survive
-  reopening a file; the total cache is capped at 8 GiB (LRU). The video player
+  reopening a file; the total cache stays under 8 GiB even during playback
+  (other files LRU first, then played chunks). The 15-minute view token and
+  the JWT are refreshed automatically, so long films and long pauses keep
+  working. The loopback endpoint uses a random secret path. The video player
   shows `Cache <cached> / <total> GB`.
 - **Video tiles are captioned** with the file name in the grid.
 - **Audio player** (FLAC, MP3, M4A, AAC, WAV, OGG, Opus, …):
@@ -67,15 +70,10 @@ updates. Release signing is unchanged (`key.properties`).
 Details, the server contract and the media pipeline are in
 [docs/MEDIA.md](docs/MEDIA.md). Highest impact:
 
-- The stream proxy does not refresh the 15-minute view token or the JWT, so
-  long pauses and long films stop once the cached part runs out.
-- The media cache limit is applied only when a file is closed; watching a whole
-  large file stores all of it.
-- The loopback proxy accepts requests from any app on the device.
 - A headset media button with the player closed can crash the app.
 - Search with `source:path` scope is not verified against v1 servers.
-- Integration tests in CI still target Quantum v1.4.0; the new media code has no
-  tests. `targetSdk` is still 36.
+- Integration tests in CI still target Quantum v1.4.0; the audio player and media
+  session have no tests. `targetSdk` is still 36.
 
 ## Install
 

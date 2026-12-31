@@ -19,15 +19,16 @@ issues no `viewToken` (v1) it falls back to the legacy inline download URL.
 
 ```
 VideoPlayerScreen / AudioPlayerScreen
-        │  VideoPlayerController.networkUrl(http://127.0.0.1:<port>/media)
+        │  VideoPlayerController.networkUrl(http://127.0.0.1:<port>/media/<secret>)
         ▼
 MediaStreamProxy (lib/src/api/media_stream_proxy.dart)
    ├─ serves the player: any Range, one continuous 200/206 body
-   ├─ reads from the sparse cache file, waits for missing chunks
+   ├─ reads chunk files, waits for missing chunks
+   ├─ URL provider: current viewToken, refreshed every 10 min and on 401/403
+   ├─ headers provider: JWT renewed before expiry
    └─ prefetch workers (6) ──► GET /api/media/stream  Range: 4 MiB chunks
         ▼
-cache/media_cache/<key>.bin  (data, sparse)
-cache/media_cache/<key>.map  (1 byte per 4 MiB chunk: 1 = present)
+cache/media_cache/<key>/<index>.c   (one file per 4 MiB chunk)
 ```
 
 - **Cache key**: `host|source|file` (FNV-1a hash), without the view token, so
@@ -38,8 +39,18 @@ cache/media_cache/<key>.map  (1 byte per 4 MiB chunk: 1 = present)
 - **Priority**: when the player asks for a chunk that is not cached, the
   cursor jumps there; after 20 s without a worker picking it up the request
   fetches it directly.
-- **Limit**: on `close()` the cache directory is trimmed LRU (by mtime) to
-  `cacheLimitBytes` (8 GiB), never deleting the file being closed.
+- **Credentials**: the proxy never holds a fixed token. Every upstream
+  request asks `FileBrowserClient.mediaStreamUrlProvider()` for the current URL
+  and `freshAuthHeaders()` for the JWT (renewed by `renewIfNeeded()`). The view
+  token is re-minted every 10 min (it lives 15 min) and on any 401/403, after
+  which the request is retried once.
+- **Limit**: after each stored chunk the whole cache is kept under
+  `cacheLimitBytes` (8 GiB): other files are removed first (least recently used
+  directory first), then chunks of the current file more than two chunks behind
+  the playback position. Read-ahead is capped at half the limit. Free disk space
+  is not checked separately.
+- **Isolation**: the loopback URL contains a random 128-bit path secret; any
+  other path gets 404, so other apps on the device cannot read the stream.
 - **UI**: the video player shows `Cache <cached> / <total> GB` in the app bar.
 
 ## Audio player
@@ -94,23 +105,17 @@ Manifest additions: `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`,
 
 ## Known issues
 
-See the review for details; highest impact first.
+Highest impact first.
 
-1. **View token expiry**: the proxy keeps the token from `mediaStreamUri()`;
-   after 15 min new chunk requests get 403, so long pauses and long films stop
-   once the cached part runs out.
-2. **JWT expiry**: the proxy copies `Authorization` at start; after the
-   server's token lifetime (default 2 h) chunk requests get 401.
-3. **Cache size while playing**: trimming runs only on close and skips the open
-   file; watching a whole large file stores all of it. Free space is not
-   checked.
-4. **Loopback access**: the proxy accepts any request on its port; other apps
-   on the device could read the stream. A secret path segment is needed.
-5. **Media button with the player closed**: `MediaPlaybackService` stops without
+Fixed: view token and JWT expiry, cache size while playing, loopback access
+(see above). `test/media_stream_proxy_test.dart` covers them against a fake
+range-only v2 server.
+
+1. **Media button with the player closed**: `MediaPlaybackService` stops without
    `startForeground()` when there is no notification, which can crash on
    Android 8+.
-6. **Search on v1**: `scope=<source>:<path>` is v2 syntax; v1 is untested.
-7. **Visualizer**: session 0 is deprecated; `RECORD_AUDIO` would need
+2. **Search on v1**: `scope=<source>:<path>` is v2 syntax; v1 is untested.
+3. **Visualizer**: session 0 is deprecated; `RECORD_AUDIO` would need
    justification for Google Play.
-8. No tests for the proxy, cache, audio player or session; CI integration tests
+4. No tests for the audio player or media session; CI integration tests
    still run against Quantum v1.4.0. `targetSdk` is 36.

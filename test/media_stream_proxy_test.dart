@@ -131,7 +131,7 @@ void main() {
   });
 
   test('keeps the cache under the limit while playing', () async {
-    final limit = 6 << 20; // far smaller than the 30 MiB file
+    const limit = 6 << 20; // far smaller than the 30 MiB file
     final p = await start(limit: limit);
     final body = await _get(p.url);
     expect(body, fake.data);

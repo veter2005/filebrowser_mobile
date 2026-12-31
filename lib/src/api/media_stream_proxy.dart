@@ -87,6 +87,7 @@ class MediaStreamProxy {
   Completer<void>? _wake;
   int _cacheBytes = 0; // whole cache dir, all files
   bool _evicting = false;
+  final List<Future<void>> _workersDone = [];
 
   /// Starts a proxy. [cacheKey] should identify the file stably across
   /// sessions (e.g. `host|source|path`); it must not contain the view token.
@@ -143,6 +144,9 @@ class MediaStreamProxy {
     }
     _client.close(force: true);
     await _server.close(force: true);
+    // Let workers finish their current write so nothing touches the cache
+    // directory after close() returns.
+    await Future.wait(_workersDone).catchError((_) => <void>[]);
   }
 
   // ---- setup ---------------------------------------------------------------
@@ -181,7 +185,7 @@ class MediaStreamProxy {
       unawaited(_refreshUrl().then((_) {}, onError: (_) {}));
     });
     for (var i = 0; i < _workers; i++) {
-      unawaited(_prefetchLoop());
+      _workersDone.add(_prefetchLoop());
     }
   }
 
@@ -250,6 +254,10 @@ class MediaStreamProxy {
     if (_closed || _have[i] == 1) return;
     final tmp = File('${_dir.path}/$i.part');
     await tmp.writeAsBytes(bytes, flush: true);
+    if (_closed) {
+      await tmp.delete().catchError((_) => tmp);
+      return;
+    }
     await tmp.rename(_chunkFile(i).path);
     _have[i] = 1;
     _cacheBytes += bytes.length;

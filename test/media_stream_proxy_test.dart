@@ -77,7 +77,7 @@ void main() {
 
   tearDown(() async {
     await fake.server.close(force: true);
-    await tmp.delete(recursive: true);
+    if (await tmp.exists()) await tmp.delete(recursive: true);
   });
 
   Future<MediaStreamProxy> start({int limit = 1 << 30}) {

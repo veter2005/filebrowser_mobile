@@ -67,9 +67,15 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
       final VideoPlayerController video;
       if (widget.url.path.endsWith('/media/stream')) {
         final q = widget.url.queryParameters;
+        final client = widget.client;
+        final path = widget.resource?.path;
         final proxy = await MediaStreamProxy.start(
-          widget.url,
-          widget.headers,
+          url: client != null && path != null
+              ? client.mediaStreamUrlProvider(path, widget.url)
+              : ({bool force = false}) async => widget.url,
+          headers: client != null
+              ? client.freshAuthHeaders
+              : () async => widget.headers,
           // Stable per file; excludes the per-session viewToken.
           cacheKey: '${widget.url.host}|${q['source']}|${q['file']}',
         );

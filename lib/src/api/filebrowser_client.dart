@@ -368,6 +368,28 @@ class FileBrowserClient {
     }
   }
 
+  /// URL provider for [MediaStreamProxy]: returns [initial] until asked to
+  /// `force` a refresh, then re-mints the view token via [mediaStreamUri]
+  /// (which also extends its 15-minute lifetime server-side).
+  Future<Uri> Function({bool force}) mediaStreamUrlProvider(
+      String path, Uri initial) {
+    var current = initial;
+    return ({bool force = false}) async {
+      if (force) {
+        final next = await mediaStreamUri(path);
+        if (next.path.endsWith('/media/stream')) current = next;
+      }
+      return current;
+    };
+  }
+
+  /// Auth headers after renewing the JWT if it is close to expiry; for
+  /// long-running streams that use their own HTTP client.
+  Future<Map<String, String>> freshAuthHeaders() async {
+    await renewIfNeeded();
+    return authHeaders;
+  }
+
   /// URL for in-app audio/video playback.
   ///
   /// Quantum v2 rejects inline `resources/download` for media

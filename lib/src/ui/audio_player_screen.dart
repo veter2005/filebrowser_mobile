@@ -164,7 +164,9 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
       final opts = VideoPlayerOptions(allowBackgroundPlayback: true);
       if (url.path.endsWith('/media/stream')) {
         final q = url.queryParameters;
-        proxy = await MediaStreamProxy.start(url, client.authHeaders,
+        proxy = await MediaStreamProxy.start(
+            url: client.mediaStreamUrlProvider(_track.path, url),
+            headers: client.freshAuthHeaders,
             cacheKey: '${url.host}|${q['source']}|${q['file']}',
             readAheadBytes: 512 << 20);
         player = VideoPlayerController.networkUrl(proxy.url,

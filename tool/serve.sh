@@ -16,11 +16,12 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK="$HERE/.quantum-test"
-BIN="$WORK/fb-official"
+BIN="$WORK/fb-official-${FB_TEST_REL:-v2.1.0-stable}"
 CFG="$WORK/config.yaml"
 DATA="$WORK/fbdata"
 PORT="${FB_TEST_PORT:-8080}"
-REL="v1.4.0-stable"
+# Server under test. Override with FB_TEST_REL=v1.4.0-stable for the v1 schema.
+REL="${FB_TEST_REL:-v2.1.0-stable}"
 
 # Pick the release asset for this host (assets are named <os>-<arch>-filebrowser).
 os="$(uname -s | tr '[:upper:]' '[:lower:]')"
@@ -31,15 +32,48 @@ case "$(uname -m)" in
 esac
 URL="https://github.com/gtsteffaniak/filebrowser/releases/download/$REL/$os-$arch-filebrowser"
 
-setup() {
-  mkdir -p "$WORK"
-  if [ ! -x "$BIN" ]; then
-    echo "downloading official quantum $REL ..."
-    curl -sSL --max-time 300 -o "$BIN" "$URL"
-    chmod +x "$BIN"
-  fi
-  if [ ! -f "$CFG" ]; then
-    cat > "$CFG" <<EOF
+# v2.x: HTTP settings live under `http`, sources under `server`, password
+# auth under `auth.methods.password`, file permissions per source.
+write_config_v2() {
+  cat > "$CFG" <<EOF
+http:
+  port: $PORT
+  baseURL: "/"
+server:
+  cacheDir: "$WORK/cache"
+  database:
+    path: "$WORK/database.sqlite"
+  sources:
+    - path: "$DATA"
+      name: "files"
+      config:
+        defaultEnabled: true
+        defaultPermissions:
+          view: true
+          download: true
+          modify: true
+          create: true
+          delete: true
+auth:
+  methods:
+    password:
+      enabled: true
+      adminUsername: "admin"
+      adminPassword: "admin12345"
+      minLength: 5
+      signup: false
+userDefaults:
+  account:
+    permissions:
+      api: true
+      admin: true
+      share: true
+EOF
+}
+
+# v1.x schema (kept for FB_TEST_REL=v1.*).
+write_config_v1() {
+  cat > "$CFG" <<EOF
 server:
   port: $PORT
   baseURL: "/"
@@ -64,11 +98,27 @@ userDefaults:
       create: true
       download: true
 EOF
+}
+
+setup() {
+  mkdir -p "$WORK"
+  if [ ! -x "$BIN" ]; then
+    echo "downloading official quantum $REL ..."
+    curl -sSL --max-time 300 -o "$BIN" "$URL"
+    chmod +x "$BIN"
+  fi
+  if [ ! -f "$CFG" ]; then
+    case "$REL" in
+      v1.*) write_config_v1 ;;
+      *)    write_config_v2 ;;
+    esac
   fi
   if [ ! -d "$DATA" ]; then
     mkdir -p "$DATA/Photos" "$DATA/Documents/Reports" "$DATA/Music"
     printf 'Hello from quantum migration test.\n' > "$DATA/readme.txt"
     printf 'alpha\n'          > "$DATA/Documents/alpha.txt"
+    # ~9 MiB "audio" file: crosses the 4 MiB media/stream range cap twice.
+    head -c 9437184 /dev/urandom > "$DATA/Music/tone.flac"
     printf 'beta beta beta\n' > "$DATA/Documents/beta.md"
     printf 'Q3 financials\n'  > "$DATA/Documents/Reports/q3-report.txt"
     for n in 1 2 10; do printf 'img placeholder %s\n' "$n" > "$DATA/Photos/img$n.txt"; done

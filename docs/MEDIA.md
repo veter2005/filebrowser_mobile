@@ -90,6 +90,11 @@ Manifest additions: `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS`,
 
 ## Builds and device testing
 
+- CI `integration` job boots Quantum **v2.1.0** (`tool/serve.sh`, seeded
+  9 MiB `Music/tone.flac`) and runs `test/integration/*`, including
+  `quantum_v2_media_test.dart` (stream URL, range-only 416, proxy whole-file
+  read, token refresh, metadata, search).
+
 - `.github/workflows/build-apk.yml`: `flutter analyze` (strict), unit tests,
   `flutter build apk --debug`, artifact `app-debug`. Runs on pushes to `main`
   and `fix/**`.
@@ -117,5 +122,4 @@ range-only v2 server.
 2. **Search on v1**: `scope=<source>:<path>` is v2 syntax; v1 is untested.
 3. **Visualizer**: session 0 is deprecated; `RECORD_AUDIO` would need
    justification for Google Play.
-4. No tests for the audio player or media session; CI integration tests
-   still run against Quantum v1.4.0. `targetSdk` is 36.
+4. No tests for the audio player or media session. `targetSdk` is 36.

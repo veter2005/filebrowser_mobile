@@ -30,6 +30,15 @@ It was tested on a **Pixel 8 Pro (Android 17)** against a v2.1.0 server.
   at 4 MiB (416 otherwise). A loopback proxy on `127.0.0.1` gives the player one
   continuous resource and fetches the 4 MiB ranges upstream.
 - **Search.** v2 requires `scope=<source>:<path>`; a bare path gives 400.
+- **Uploads.** v2 rejects chunk-mode uploads without `X-File-Upload-Session`
+  (400). Chunked uploads send a stable id per target path and size, so all
+  chunks and a resume share the server lease; one-chunk POSTs key it on the
+  target path too, so a retry after a cut upload does not get 409.
+- **Integration tests** run against **v2.1.0** in CI: `tool/serve.sh` writes
+  the v2 config (`http.*`, `server.database.path`, per-source permissions) and
+  `test/integration/quantum_v2_media_test.dart` covers streaming via the proxy,
+  view-token refresh, metadata and search. `FB_TEST_REL=v1.4.0-stable
+  ./tool/serve.sh run` still starts a v1 server with the old schema.
 
 ### Media features
 
@@ -72,8 +81,7 @@ Details, the server contract and the media pipeline are in
 
 - A headset media button with the player closed can crash the app.
 - Search with `source:path` scope is not verified against v1 servers.
-- Integration tests in CI still target Quantum v1.4.0; the audio player and media
-  session have no tests. `targetSdk` is still 36.
+- The audio player and media session have no tests. `targetSdk` is still 36.
 
 ## Install
 
@@ -166,7 +174,7 @@ passed as query parameters (not URL segments), and every path-scoped call carrie
 | Download     | `GET /api/resources/download?source=<S>&file=<p>` (repeat `file=` + `algo=zip` to bundle) |
 | Preview      | `GET /api/resources/preview?source=<S>&path=<p>&size=<small\|large\|original>` |
 | Upload       | `POST /api/resources?path=<p>&source=<S>&override=…`, raw bytes as the body. The app always sends it as one chunk (`X-File-Chunk-Offset: 0`, `X-File-Total-Size: <bytes>`): the server then writes to a temp file and places it only when complete, so a cut upload leaves no partial file and never destroys the file it overwrites (a plain POST writes straight to the target) |
-| Chunked upload | same POST with `X-File-Chunk-Offset` / `X-File-Total-Size` headers per chunk; server finalizes on the last chunk. Chunk mode does not create missing parent folders. A large upload creates its own parent folder; a folder upload creates its whole tree first; "Upload files" creates the folder only when its listing reports it missing, best-effort |
+| Chunked upload | same POST with `X-File-Chunk-Offset` / `X-File-Total-Size` (+ v2: `X-File-Upload-Session`, same id for every chunk) headers per chunk; server finalizes on the last chunk. Chunk mode does not create missing parent folders. A large upload creates its own parent folder; a folder upload creates its whole tree first; "Upload files" creates the folder only when its listing reports it missing, best-effort |
 | Pause upload | `POST /api/resources/pause?path=<p>&source=<S>` (preserves the server-side partial for resume) |
 | New folder   | `POST /api/resources?path=<p>&source=<S>&isDir=true` (409 if the path exists) |
 | Delete       | `DELETE /api/resources?path=<p>&source=<S>`                               |

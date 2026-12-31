@@ -58,7 +58,10 @@ void main() {
       'Content-Type: application/octet-stream',
       'Content-Length: ${body.length}',
       if (chunkMode)
-        ...FileBrowserClient.chunkModeHeaders(offset: 0, totalSize: body.length)
+        ...FileBrowserClient.chunkModeHeaders(
+                offset: 0,
+                totalSize: body.length,
+                session: FileBrowserClient.uploadSessionId(path, body.length))
             .entries
             .map((e) => '${e.key}: ${e.value}'),
       'Connection: close',

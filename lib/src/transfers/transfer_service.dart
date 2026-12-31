@@ -55,14 +55,25 @@ bool needsChunkedUpload(UploadSize s) =>
 /// when all [bytes] arrived. A plain POST writes straight to the target, so a
 /// cut upload leaves a partial file there — or destroys the file it was
 /// overwriting — and a re-run without override is then refused.
+///
+/// [url] is the upload URL; its `path` query parameter keys a stable v2
+/// upload session, so a retry after a cut upload re-acquires the same
+/// server-side lease instead of conflicting with it (409).
 Map<String, String> singlePostHeaders({
   required String token,
   required int bytes,
   String? contentDispositionName,
+  String? url,
 }) =>
     {
       'Authorization': 'Bearer $token',
-      ...FileBrowserClient.chunkModeHeaders(offset: 0, totalSize: bytes),
+      ...FileBrowserClient.chunkModeHeaders(
+          offset: 0,
+          totalSize: bytes,
+          session: url == null
+              ? null
+              : FileBrowserClient.uploadSessionId(
+                  Uri.parse(url).queryParameters['path'] ?? url, bytes)),
       // Without this the plugin sends its packed "name + content URI"
       // filename in the header.
       if (contentDispositionName != null)
@@ -375,7 +386,7 @@ class TransferService {
           baseDirectory: baseDirectory,
           httpRequestMethod: 'POST',
           post: 'binary',
-          headers: singlePostHeaders(token: token, bytes: bytes),
+          headers: singlePostHeaders(token: token, bytes: bytes, url: url),
           group: _group,
           updates: Updates.statusAndProgress,
           retries: 3,
@@ -388,7 +399,10 @@ class TransferService {
           httpRequestMethod: 'POST',
           post: 'binary',
           headers: singlePostHeaders(
-              token: token, bytes: bytes, contentDispositionName: name),
+              token: token,
+              bytes: bytes,
+              contentDispositionName: name,
+              url: url),
           group: _group,
           updates: Updates.statusAndProgress,
           retries: 3,
@@ -500,7 +514,8 @@ class TransferService {
   Future<void> refreshUploadHeaders(UploadTask task,
       {required String token}) async {
     final bytes = await _measureUpload(task);
-    task.headers.addAll(singlePostHeaders(token: token, bytes: bytes));
+    task.headers
+        .addAll(singlePostHeaders(token: token, bytes: bytes, url: task.url));
   }
 
   /// The current byte length of an upload task's source. [UriUploadTask] is

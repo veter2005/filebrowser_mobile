@@ -62,11 +62,20 @@ committed debug keystore (`android/app/debug.keystore`, standard public
 `android`/`android` credentials, **debug only**), so new builds install as
 updates. Release signing is unchanged (`key.properties`).
 
-### Not done yet
+### Known issues and not done yet
 
-- Integration tests in CI still target Quantum v1.4.0, not v2.1.0.
+Details, the server contract and the media pipeline are in
+[docs/MEDIA.md](docs/MEDIA.md). Highest impact:
+
+- The stream proxy does not refresh the 15-minute view token or the JWT, so
+  long pauses and long films stop once the cached part runs out.
+- The media cache limit is applied only when a file is closed; watching a whole
+  large file stores all of it.
+- The loopback proxy accepts requests from any app on the device.
+- A headset media button with the player closed can crash the app.
 - Search with `source:path` scope is not verified against v1 servers.
-- `targetSdk` is still 36.
+- Integration tests in CI still target Quantum v1.4.0; the new media code has no
+  tests. `targetSdk` is still 36.
 
 ## Install
 
@@ -188,10 +197,14 @@ lib/
     app.dart                     # MaterialApp + auth gate (setup/lock/source/browser)
     api/
       models.dart                # FbResource, FbUser, FbUsage, FbShare, FbSource,
-                                 #   FbServerCaps/FbTusConfig, FbSearchResult
+                                 #   FbServerCaps/FbTusConfig, FbSearchResult,
+                                 #   FbMediaTags (fork)
       filebrowser_client.dart    # HTTP client: auth/renew, sources, list, download,
                                  #   bundle, upload, move/copy, search, usage,
-                                 #   shares, settings, checksum
+                                 #   shares, settings, checksum, media stream URL
+                                 #   and tags (fork)
+      media_stream_proxy.dart    # loopback proxy + read-ahead disk cache for
+                                 #   v2 /api/media/stream (fork)
       share_link.dart            # public share-link URL builder
     auth/
       secure_store.dart          # Keystore-backed credential storage
@@ -222,7 +235,8 @@ lib/
       upload_conflict.dart       # overwrite/skip/keep-both resolution
       transfers_screen.dart      # live upload/download progress
       image_gallery_screen.dart  # zoomable photo viewer
-      video_player_screen.dart   # in-app video playback
+      video_player_screen.dart   # in-app video playback (via media proxy)
+      audio_player_screen.dart   # audio player: playlist, tags, visualizer (fork)
       text_viewer_screen.dart    # selectable monospace text preview
       error_display.dart         # copyable error view + retry
 ```

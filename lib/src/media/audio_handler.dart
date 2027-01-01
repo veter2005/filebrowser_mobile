@@ -508,7 +508,7 @@ class FbAudioHandler extends BaseAudioHandler with SeekHandler {
       return const [
         MediaItem(
           id: MediaIds.locked,
-          title: 'Open Quantum Files on the phone',
+          title: 'Open Quantum Music on the phone',
           displaySubtitle: 'Unlock the app to browse your files',
           playable: false,
         ),

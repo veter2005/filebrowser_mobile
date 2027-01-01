@@ -22,8 +22,12 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze
       - run: flutter test --exclude-tags integration
-      - run: flutter build apk --debug
+      - run: |
+          flutter build apk --debug -P carMusic=true
+          mv build/app/outputs/flutter-apk/app-debug.apk quantum-music.apk
+          flutter build apk --debug
+          mv build/app/outputs/flutter-apk/app-debug.apk quantum-files.apk
       - uses: actions/upload-artifact@v7
         with:
           name: app-debug
-          path: build/app/outputs/flutter-apk/app-debug.apk
+          path: quantum-*.apk

@@ -19,10 +19,11 @@ val keystoreProperties = Properties().apply {
 }
 val hasReleaseSigning = keystorePropertiesFile.exists()
 
-// `flutter build apk -P carVideo=true` builds "Quantum Video", a second
-// package that shows the app, including video, on the Android Auto screen
-// while parked. See src/carVideo/AndroidManifest.xml.
-val carVideo = (findProperty("carVideo") as String?).toBoolean()
+// `flutter build apk -P carMusic=true` builds "Quantum Music", a second
+// package that is a media app in Android Auto. The default build is the main
+// app, shown in the car only while parked. Android Auto does not allow both
+// roles in one package. See src/carFiles and src/carMusic.
+val carMusic = (findProperty("carMusic") as String?).toBoolean()
 
 android {
     namespace = "com.filebrowser_quantum_mobile"
@@ -43,14 +44,17 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
-        if (carVideo) applicationIdSuffix = ".video"
+        if (carMusic) applicationIdSuffix = ".music"
     }
 
-    if (carVideo) {
-        sourceSets {
-            // Overlays for both build types; main already has INTERNET.
-            getByName("debug").manifest.srcFile("src/carVideo/AndroidManifest.xml")
-            getByName("release").manifest.srcFile("src/carVideo/AndroidManifest.xml")
+    val carRole = if (carMusic) "src/carMusic" else "src/carFiles"
+    sourceSets {
+        // Overlays for every build type; main already has INTERNET.
+        for (type in listOf("debug", "profile", "release")) {
+            maybeCreate(type).apply {
+                manifest.srcFile("$carRole/AndroidManifest.xml")
+                res.srcDir("$carRole/res")
+            }
         }
     }
 

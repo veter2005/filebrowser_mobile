@@ -170,7 +170,7 @@ class FbResource {
   static const _videoExts = {
     'mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v', '3gp', 'flv', 'wmv', 'mpeg', 'mpg'
   };
-  static const _audioExts = {
+  static const audioExts = {
     'mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg', 'oga', 'opus', 'wma', 'aiff', 'alac'
   };
   static const _pdfExts = {'pdf'};
@@ -191,7 +191,7 @@ class FbResource {
   /// `type` field as a fallback hint.
   bool get isImage => !isDir && (_imageExts.contains(_ext) || type == 'image');
   bool get isVideo => !isDir && (_videoExts.contains(_ext) || type == 'video');
-  bool get isAudio => !isDir && (_audioExts.contains(_ext) || type == 'audio');
+  bool get isAudio => !isDir && (audioExts.contains(_ext) || type == 'audio');
   bool get isPdf => !isDir && (_pdfExts.contains(_ext) || type == 'pdf');
   bool get isText =>
       !isDir &&
@@ -516,4 +516,12 @@ class FbMediaTags {
     final parts = [if (album != null) album!, if (year != null) '$year'];
     return parts.isEmpty ? null : parts.join(' · ');
   }
+}
+
+/// Whether a bare file [name] has an audio extension (search hits carry no
+/// type information).
+bool isAudioName(String name) {
+  final dot = name.lastIndexOf('.');
+  return dot > 0 &&
+      FbResource.audioExts.contains(name.substring(dot + 1).toLowerCase());
 }

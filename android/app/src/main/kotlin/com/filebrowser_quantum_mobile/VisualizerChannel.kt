@@ -13,32 +13,26 @@ import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
-import kotlin.math.hypot
-import kotlin.math.log10
-import kotlin.math.max
-import kotlin.math.min
-import kotlin.math.pow
 
 /**
- * Spectrum for the audio player's visual equalizer.
+ * Waveform source for the audio player's visual equalizer.
  *
- * Uses [Visualizer] on the global output mix (session 0), because
- * video_player does not expose ExoPlayer's audio session id. That needs
- * RECORD_AUDIO at runtime; without it the Dart side falls back to a
- * decorative animation. Nothing is recorded: Visualizer only reads the
- * playback FFT.
+ * Uses [Visualizer] on the player's own audio session, so other apps' sound
+ * is not shown. That needs RECORD_AUDIO at runtime. Nothing is recorded:
+ * Visualizer only reads what is being played. The spectrum is computed in
+ * Dart (SpectrumAnalyzer).
  *
- * Method channel: `permission` -> Boolean (asks if needed), `start`, `stop`.
- * Event channel: List<Double> of [BANDS] log-spaced magnitudes in 0..1.
+ * Method channel: `permission` (asks if needed), `granted`,
+ * `start {session}`, `stop`.
+ * Event channel: {wave: unsigned 8-bit mono PCM, rate: Hz}.
  */
 class VisualizerChannel private constructor(private val activity: Activity) :
     MethodChannel.MethodCallHandler, EventChannel.StreamHandler {
 
     companion object {
         const val METHODS = "filebrowser_mobile/visualizer"
-        const val EVENTS = "filebrowser_mobile/visualizer/fft"
+        const val EVENTS = "filebrowser_mobile/visualizer/wave"
         private const val TAG = "VisualizerChannel"
-        private const val BANDS = 32
         private const val REQ = 4711
 
         fun register(messenger: BinaryMessenger, activity: Activity) {
@@ -51,7 +45,7 @@ class VisualizerChannel private constructor(private val activity: Activity) :
     private val main = Handler(Looper.getMainLooper())
     private var sink: EventChannel.EventSink? = null
     private var viz: Visualizer? = null
-    private val smooth = DoubleArray(BANDS)
+    private var session = -1
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
@@ -67,7 +61,7 @@ class VisualizerChannel private constructor(private val activity: Activity) :
                 }
             }
             "granted" -> result.success(granted())
-            "start" -> result.success(start())
+            "start" -> result.success(start(call.argument<Int>("session") ?: 0))
             "stop" -> { stop(); result.success(null) }
             else -> result.notImplemented()
         }
@@ -77,21 +71,25 @@ class VisualizerChannel private constructor(private val activity: Activity) :
         activity, Manifest.permission.RECORD_AUDIO
     ) == PackageManager.PERMISSION_GRANTED
 
-    private fun start(): Boolean {
+    private fun start(id: Int): Boolean {
         if (!granted()) return false
-        if (viz != null) return true
+        if (viz != null && session == id) return true
+        stop()
         return try {
-            val v = Visualizer(0)
-            v.enabled = false
-            v.captureSize = Visualizer.getCaptureSizeRange()[1].coerceAtMost(1024)
-            v.setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
-                override fun onWaveFormDataCapture(v: Visualizer?, w: ByteArray?, r: Int) {}
-                override fun onFftDataCapture(v: Visualizer?, fft: ByteArray?, r: Int) {
-                    if (fft != null) emit(fft)
-                }
-            }, min(Visualizer.getMaxCaptureRate(), 20000), false, true)
-            v.enabled = true
+            val v = Visualizer(id)
             viz = v
+            session = id
+            v.enabled = false
+            v.captureSize = Visualizer.getCaptureSizeRange()[1].coerceAtMost(4096)
+            v.setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
+                override fun onWaveFormDataCapture(v: Visualizer?, w: ByteArray?, r: Int) {
+                    // r is in milliHz; copy, the buffer may be reused.
+                    val data = w?.copyOf() ?: return
+                    main.post { sink?.success(mapOf("wave" to data, "rate" to r / 1000.0)) }
+                }
+                override fun onFftDataCapture(v: Visualizer?, fft: ByteArray?, r: Int) {}
+            }, Visualizer.getMaxCaptureRate(), true, false)
+            v.enabled = true
             true
         } catch (e: Throwable) {
             Log.w(TAG, "Visualizer unavailable", e)
@@ -104,29 +102,7 @@ class VisualizerChannel private constructor(private val activity: Activity) :
         try { viz?.enabled = false } catch (_: Throwable) {}
         try { viz?.release() } catch (_: Throwable) {}
         viz = null
-    }
-
-    private fun emit(fft: ByteArray) {
-        val n = fft.size / 2
-        if (n < 2) return
-        val out = ArrayList<Double>(BANDS)
-        for (b in 0 until BANDS) {
-            // Log-spaced bins so bass and treble both get room.
-            val lo = max(1, (n.toDouble().pow(b.toDouble() / BANDS)).toInt())
-            val hi = max(lo + 1, min(n, (n.toDouble().pow((b + 1).toDouble() / BANDS)).toInt()))
-            var peak = 0.0
-            for (k in lo until hi) {
-                val re = fft[2 * k].toDouble()
-                val im = fft[2 * k + 1].toDouble()
-                peak = max(peak, hypot(re, im))
-            }
-            val db = if (peak <= 0.0) 0.0 else 20 * log10(peak)
-            val level = (db / 42.0).coerceIn(0.0, 1.0)
-            // Fast attack, slow decay.
-            smooth[b] = if (level > smooth[b]) level else smooth[b] * 0.82 + level * 0.18
-            out.add(smooth[b])
-        }
-        main.post { sink?.success(out) }
+        session = -1
     }
 
     override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {

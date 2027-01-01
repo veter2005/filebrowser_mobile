@@ -5,22 +5,27 @@ import '../l10n/app_localizations.dart';
 import 'auth/auth_controller.dart';
 import 'data/local_tree.dart';
 import 'data/preferences_store.dart';
+import 'media/audio_handler.dart';
 import 'transfers/transfer_service.dart';
 import 'ui/browser_screen.dart';
 import 'ui/login_screen.dart';
 
 class FileBrowserApp extends StatelessWidget {
-  const FileBrowserApp({super.key, required this.prefs});
+  const FileBrowserApp({super.key, required this.prefs, required this.audio});
 
   /// Pre-resolved preferences store (see [main]); injected via Provider.value
   /// since its async creation is awaited during bootstrap, before runApp.
   final PreferencesStore prefs;
+
+  /// Background audio service shared with the notification and Android Auto.
+  final FbAudioHandler audio;
 
   @override
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
         Provider<PreferencesStore>.value(value: prefs),
+        Provider<FbAudioHandler>.value(value: audio),
         // One instance: the browser walks picked folders with it and the
         // transfer service reads their files and releases their grants.
         Provider<LocalTree>(create: (_) => ChannelLocalTree()),
@@ -30,10 +35,16 @@ class FileBrowserApp extends StatelessWidget {
           dispose: (_, service) => service.dispose(),
         ),
         ChangeNotifierProvider<AuthController>(
-          create: (ctx) => AuthController(
-            prefs: prefs,
-            onForget: ctx.read<TransferService>().purgeAll,
-          )..bootstrap(),
+          create: (ctx) {
+            final auth = AuthController(
+              prefs: prefs,
+              onForget: ctx.read<TransferService>().purgeAll,
+            );
+            // Android Auto may browse only while the app is unlocked.
+            auth.addListener(() => audio.attachClient(
+                auth.stage == AuthStage.authenticated ? auth.client : null));
+            return auth..bootstrap();
+          },
         ),
       ],
       child: MaterialApp(

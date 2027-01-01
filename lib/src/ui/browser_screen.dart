@@ -336,10 +336,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
       tracks.insert(0, item);
       index = 0;
     }
-    unawaited(Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) =>
-          AudioPlayerScreen(client: _client, tracks: tracks, initial: index),
-    )));
+    unawaited(AudioPlayerScreen.open(context, tracks, index));
   }
 
   Future<void> _openVideo(FbResource item) async {
@@ -1085,7 +1082,9 @@ class _BrowserScreenState extends State<BrowserScreen> {
           ),
         ),
         bottomNavigationBar:
-            selecting ? _selectionActionBar(context, user) : null,
+            selecting
+                ? _selectionActionBar(context, user)
+                : const MiniPlayerBar(),
         floatingActionButton: selecting
             ? null
             : FloatingActionButton(

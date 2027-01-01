@@ -1,0 +1,71 @@
+import 'package:filebrowser_mobile/src/api/models.dart';
+import 'package:filebrowser_mobile/src/media/audio_handler.dart';
+import 'package:filebrowser_mobile/src/media/media_ids.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+FbResource _r(String path, {bool dir = false}) => FbResource.fromJson({
+      'path': path,
+      'name': path.substring(path.lastIndexOf('/') + 1),
+      'type': dir ? 'directory' : null,
+      'size': 1,
+    });
+
+void main() {
+  group('MediaIds', () {
+    test('round-trips folder and file ids', () {
+      expect(MediaIds.dirPath(MediaIds.dir('/Music/A')), '/Music/A');
+      expect(MediaIds.filePath(MediaIds.file('/Music/A/1.flac')),
+          '/Music/A/1.flac');
+      expect(MediaIds.dirPath(MediaIds.file('/x')), isNull);
+    });
+
+    test('parent path and names', () {
+      expect(MediaIds.parentPath('/Music/A/1.flac'), '/Music/A');
+      expect(MediaIds.parentPath('/1.flac'), '/');
+      expect(MediaIds.parentPath('/Music/A/'), '/Music');
+      expect(MediaIds.name('/Music/A/'), 'A');
+      expect(MediaIds.parentName('/1.flac'), isNull);
+      expect(MediaIds.parentName('/Music/A/1.flac'), 'A');
+    });
+  });
+
+  test('browseItems: folders first, then audio only, by name', () {
+    final items = browseItems([
+      _r('/M/b.mp3'),
+      _r('/M/cover.jpg'),
+      _r('/M/Zed', dir: true),
+      _r('/M/A.flac'),
+      _r('/M/alpha', dir: true),
+    ]);
+    expect(items.map((i) => i.title), ['alpha', 'Zed', 'A', 'b']);
+    expect(items.map((i) => i.playable), [false, false, true, true]);
+    expect(items[2].id, 'file:/M/A.flac');
+  });
+
+  test('trackTitleFromName strips extension and underscores', () {
+    expect(trackTitleFromName('01_Intro.flac'), '01 Intro');
+    expect(trackTitleFromName('noext'), 'noext');
+  });
+
+  test('isAudioName', () {
+    expect(isAudioName('x.FLAC'), isTrue);
+    expect(isAudioName('x.jpg'), isFalse);
+    expect(isAudioName('flac'), isFalse);
+  });
+
+  group('EqPreset', () {
+    test('flat is zero everywhere', () {
+      for (final f in [31.0, 1000.0, 16000.0]) {
+        expect(EqPreset.flat.gainAt(f), 0);
+      }
+    });
+
+    test('interpolates between anchors and clamps at the ends', () {
+      expect(EqPreset.bass.gainAt(20), 6);
+      expect(EqPreset.bass.gainAt(230), closeTo(4, 1e-9));
+      final mid = EqPreset.bass.gainAt(457); // between 230 (4) and 910 (0)
+      expect(mid, inExclusiveRange(0, 4));
+      expect(EqPreset.treble.gainAt(20000), 6);
+    });
+  });
+}

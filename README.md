@@ -74,6 +74,27 @@ committed debug keystore (`android/app/debug.keystore`, standard public
 `android`/`android` credentials, **debug only**), so new builds install as
 updates. Release signing is unchanged (`key.properties`).
 
+### Android Auto
+
+One code base, two packages, because Android Auto hides the parked UI of an
+app that is also a media app:
+
+- **Quantum Files** (`com.filebrowser_quantum_mobile`, the default build) is
+  the main app: files, photos and video. Android Auto shows it only while
+  parked and needs Android 17 and a car that supports parked video.
+- **Quantum Music** (`com.filebrowser_quantum_mobile.music`) is a media app
+  for use while driving: folders, queue, Recent.
+
+```
+flutter build apk                     # Quantum Files
+flutter build apk -P carMusic=true    # Quantum Music
+```
+
+Each package keeps its own login, so sign in once in each on the phone. After
+a cold start the unlock prompt appears on the phone, not on the car screen.
+
+Sideloaded builds need "Unknown sources" in Android Auto's developer settings.
+
 ### Known issues and not done yet
 
 Details, the server contract and the media pipeline are in

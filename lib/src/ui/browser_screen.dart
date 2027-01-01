@@ -1325,9 +1325,12 @@ class _ResourceGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     return GridView.builder(
       controller: controller,
-      padding: const EdgeInsets.all(4),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 3,
+      // Keeps tiles out from under a notch or the car's side bar.
+      padding: const EdgeInsets.all(4) +
+          MediaQuery.paddingOf(context).copyWith(top: 0, bottom: 0),
+      // Three columns on a phone in portrait, more on wide screens.
+      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: 170,
         crossAxisSpacing: 4,
         mainAxisSpacing: 4,
       ),

@@ -134,7 +134,12 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
   void _rotate(int dir) {
     final path = _images[_index].path;
     setState(() => _turns[path] = ((_turns[path] ?? 0) + dir) % 4);
-    _controllerFor(path).reset();
+    final controller = _controllerFor(path)..reset();
+    // Again once the turned size is laid out: the first reset is fitted to
+    // the old one, which shows where the screen itself can't turn (a car).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) controller.reset();
+    });
     unawaited(_applyOrientation());
   }
 
@@ -252,7 +257,12 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
             ),
         ],
       ),
-      body: PhotoViewGallery.builder(
+      body: Padding(
+        // With the bars shown, keep the photo clear of the car's side bar.
+        padding: _chrome
+            ? MediaQuery.paddingOf(context).copyWith(top: 0, bottom: 0)
+            : EdgeInsets.zero,
+        child: PhotoViewGallery.builder(
         pageController: _pageController,
         // Two-finger twist rotates too, see [_snapTwist].
         enableRotation: true,
@@ -302,7 +312,7 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
             ),
           );
         },
-      ),
+      )),
     );
   }
 }

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "Quantum Files", the main app: files, photos and video, shown in Android
+     Auto as a parked app. It must not be declared as a car media app, or
+     Android Auto hides this UI; music in the car is src/carMusic. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:appCategory="video">
+        <activity android:name="com.filebrowser_quantum_mobile.MainActivity">
+            <!-- Android Auto itself allows this only while the car is parked. -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.CAR_LAUNCHER"/>
+            </intent-filter>
+            <!-- Share-into-app (receive_sharing_intent): accept files/images/
+                 videos shared from other apps via SEND / SEND_MULTIPLE. The app
+                 prompts for a destination folder, then uploads. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="image/*"/>
+                <data android:mimeType="video/*"/>
+                <data android:mimeType="application/*"/>
+                <data android:mimeType="audio/*"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="image/*"/>
+                <data android:mimeType="video/*"/>
+                <data android:mimeType="application/*"/>
+                <data android:mimeType="audio/*"/>
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

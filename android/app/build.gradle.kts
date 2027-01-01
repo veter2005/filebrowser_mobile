@@ -19,6 +19,12 @@ val keystoreProperties = Properties().apply {
 }
 val hasReleaseSigning = keystorePropertiesFile.exists()
 
+// `flutter build apk -P carMusic=true` builds "Quantum Music", a second
+// package that is a media app in Android Auto. The default build is the main
+// app, shown in the car only while parked. Android Auto does not allow both
+// roles in one package. See src/carFiles and src/carMusic.
+val carMusic = (findProperty("carMusic") as String?).toBoolean()
+
 android {
     namespace = "com.filebrowser_quantum_mobile"
     compileSdk = 37
@@ -38,6 +44,18 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        if (carMusic) applicationIdSuffix = ".music"
+    }
+
+    val carRole = if (carMusic) "src/carMusic" else "src/carFiles"
+    sourceSets {
+        // Overlays for every build type; main already has INTERNET.
+        for (type in listOf("debug", "profile", "release")) {
+            maybeCreate(type).apply {
+                manifest.srcFile("$carRole/AndroidManifest.xml")
+                res.srcDir("$carRole/res")
+            }
+        }
     }
 
     signingConfigs {

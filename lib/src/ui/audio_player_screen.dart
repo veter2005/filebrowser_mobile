@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 
 import '../api/models.dart';
 import '../media/audio_handler.dart';
+import 'equalizer_screen.dart';
 
 /// In-app view of the background audio player ([FbAudioHandler]): cover,
 /// tags, spectrum, transport and the queue. Playback keeps going after this
@@ -98,6 +99,15 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
             return Scaffold(
               appBar: AppBar(
                 title: Text(queue.isEmpty ? '' : '${index + 1} / ${queue.length}'),
+                actions: [
+                  IconButton(
+                    tooltip: 'Equalizer',
+                    icon: const Icon(Icons.equalizer),
+                    onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                            builder: (_) => const EqualizerScreen())),
+                  ),
+                ],
               ),
               body: Column(
                 children: [

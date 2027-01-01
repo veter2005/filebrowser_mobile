@@ -29,4 +29,20 @@ void main() {
     expect(seen, OrientationMode.values.toSet());
     expect(m, OrientationMode.auto);
   });
+
+  testWidgets('defaults are restored only when the last viewer closes',
+      (tester) async {
+    final calls = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform, (call) async {
+      calls.add(call.method);
+      return null;
+    });
+    MediaViewers.enter(); // first video
+    MediaViewers.enter(); // replaced by the next one
+    await MediaViewers.leave();
+    expect(calls, isEmpty);
+    await MediaViewers.leave();
+    expect(calls, contains('SystemChrome.setPreferredOrientations'));
+  });
 }

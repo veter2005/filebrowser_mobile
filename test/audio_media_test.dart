@@ -1,3 +1,4 @@
+import 'package:filebrowser_mobile/src/api/media_stream_proxy.dart';
 import 'package:filebrowser_mobile/src/api/models.dart';
 import 'package:filebrowser_mobile/src/media/audio_handler.dart';
 import 'package:filebrowser_mobile/src/media/media_ids.dart';
@@ -51,5 +52,15 @@ void main() {
     expect(isAudioName('x.FLAC'), isTrue);
     expect(isAudioName('x.jpg'), isFalse);
     expect(isAudioName('flac'), isFalse);
+  });
+
+  test('media cache key: ignores the token, changes with the file version', () {
+    FbResource file(int size) =>
+        FbResource.fromJson({'path': '/a.mp4', 'name': 'a.mp4', 'size': size});
+    Uri url(String token) => Uri.parse(
+        'https://h/api/media/stream?source=s&file=/a.mp4&viewToken=$token');
+    expect(mediaCacheKey(url('1'), file(5)), mediaCacheKey(url('2'), file(5)));
+    expect(mediaCacheKey(url('1'), file(5)),
+        isNot(mediaCacheKey(url('1'), file(6))));
   });
 }

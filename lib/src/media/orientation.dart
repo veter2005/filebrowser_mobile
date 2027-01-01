@@ -48,6 +48,17 @@ List<DeviceOrientation> orientationsFor(OrientationMode mode, double aspectRatio
   }
 }
 
-/// Restores the app-wide default (free rotation) when a viewer closes.
-Future<void> resetOrientation() =>
-    SystemChrome.setPreferredOrientations(const []);
+/// Open media viewers. One viewer can replace another (next video), and the
+/// old one is disposed only after the new one has set its orientation, so the
+/// app-wide defaults are restored when the last viewer closes.
+abstract final class MediaViewers {
+  static int _open = 0;
+
+  static void enter() => _open++;
+
+  static Future<void> leave() async {
+    if (--_open > 0) return;
+    await SystemChrome.setPreferredOrientations(const []);
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  }
+}

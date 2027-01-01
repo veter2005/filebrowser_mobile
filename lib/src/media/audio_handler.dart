@@ -134,11 +134,10 @@ class FbAudioHandler extends BaseAudioHandler with SeekHandler {
       if (gen != _generation) return;
       AudioSource source;
       if (url.path.endsWith('/media/stream')) {
-        final q = url.queryParameters;
         final proxy = await MediaStreamProxy.start(
             url: client.mediaStreamUrlProvider(track.path, url),
             headers: client.freshAuthHeaders,
-            cacheKey: '${url.host}|${q['source']}|${q['file']}',
+            cacheKey: mediaCacheKey(url, track),
             readAheadBytes: 512 << 20);
         if (gen != _generation) {
           await proxy.close();

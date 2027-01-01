@@ -73,11 +73,29 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   bool _autoNextDone = false;
   bool? _wasLandscape;
 
+  /// Back / rotate / next buttons of the full-screen landscape view, which
+  /// has no app bar. Shown for a few seconds after a touch, like the
+  /// player's own controls.
+  bool _overlay = true;
+  Timer? _overlayTimer;
+
+  static final _overlayStyle =
+      IconButton.styleFrom(backgroundColor: Colors.black45);
+
+  void _showOverlay() {
+    _overlayTimer?.cancel();
+    if (!_overlay) setState(() => _overlay = true);
+    _overlayTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted) setState(() => _overlay = false);
+    });
+  }
+
   static const _kMode = 'video_orientation_mode';
 
   @override
   void initState() {
     super.initState();
+    MediaViewers.enter();
     unawaited(_loadMode());
     _init();
   }
@@ -190,7 +208,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
       // through a loopback proxy that presents one continuous resource.
       final VideoPlayerController video;
       if (widget.url.path.endsWith('/media/stream')) {
-        final q = widget.url.queryParameters;
         final client = widget.client;
         final path = widget.resource?.path;
         final proxy = await MediaStreamProxy.start(
@@ -200,8 +217,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
           headers: client != null
               ? client.freshAuthHeaders
               : () async => widget.headers,
-          // Stable per file; excludes the per-session viewToken.
-          cacheKey: '${widget.url.host}|${q['source']}|${q['file']}',
+          cacheKey: mediaCacheKey(widget.url, widget.resource),
         );
         _proxy = proxy;
         _cacheTick = Timer.periodic(const Duration(seconds: 2), (_) {
@@ -258,6 +274,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
               _isAudio ? const Duration(days: 1) : const Duration(seconds: 3),
         );
       });
+      _showOverlay();
       await _applyOrientation();
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
@@ -272,8 +289,8 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   void dispose() {
     _hintTimer?.cancel();
     _video?.removeListener(_onVideoTick);
-    unawaited(resetOrientation());
-    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+    _overlayTimer?.cancel();
+    unawaited(MediaViewers.leave());
     if (_brightness != null) {
       unawaited(ScreenBrightness.instance
           .resetApplicationScreenBrightness()
@@ -317,7 +334,10 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
             if (_proxy != null && _proxy!.totalBytes > 0)
               Text(
                 'Cache ${_gb(_proxy!.cachedBytes)} / ${_gb(_proxy!.totalBytes)} GB',
-                style: Theme.of(context).textTheme.labelSmall,
+                style: Theme.of(context)
+                    .textTheme
+                    .labelSmall
+                    ?.copyWith(color: Colors.white70),
               ),
           ],
         ),
@@ -376,7 +396,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
                 ),
               )
             : _chewie != null
-                ? _gestures(Chewie(controller: _chewie!))
+                ? _gestures(Chewie(controller: _chewie!), landscape)
                 : const CircularProgressIndicator(),
       ),
     );
@@ -384,7 +404,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
 
   /// Double-tap left/right half: seek ∓10 s. Vertical drag: brightness on
   /// the left, volume on the right. Single taps still reach chewie.
-  Widget _gestures(Widget child) {
+  Widget _gestures(Widget child, bool landscape) {
     return LayoutBuilder(builder: (context, box) {
       final size = box.biggest;
       return Stack(
@@ -396,11 +416,54 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
                 unawaited(_seekBy(d.localPosition.dx < size.width / 2 ? -10 : 10)),
             onDoubleTap: () {},
             onVerticalDragUpdate: (d) => unawaited(_dragAdjust(d, size)),
-            child: child,
+            child: Listener(
+              onPointerDown: (_) => _showOverlay(),
+              child: child,
+            ),
           ),
+          if (landscape && _overlay)
+            Align(
+              alignment: Alignment.topLeft,
+              child: SafeArea(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 4,
+                  children: [
+                    IconButton(
+                      icon: const BackButtonIcon(),
+                      color: Colors.white,
+                      style: _overlayStyle,
+                      tooltip:
+                          MaterialLocalizations.of(context).backButtonTooltip,
+                      onPressed: () => Navigator.of(context).maybePop(),
+                    ),
+                    IconButton(
+                      icon: Icon(_modeIcon(_mode)),
+                      color: Colors.white,
+                      style: _overlayStyle,
+                      tooltip: _modeLabel(_mode),
+                      onPressed: () {
+                        _showOverlay();
+                        unawaited(_cycleMode());
+                      },
+                    ),
+                    if (_sibling(1) != null)
+                      IconButton(
+                        icon: const Icon(Icons.skip_next),
+                        color: Colors.white,
+                      style: _overlayStyle,
+                        tooltip: 'Next video',
+                        onPressed: () => _openSibling(1),
+                      ),
+                  ],
+                ),
+              ),
+            ),
           if (_hint != null)
             IgnorePointer(
-              child: Center(
+              child: Align(
+                // Above the player's centre buttons.
+                alignment: const Alignment(0, -0.6),
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     color: Colors.black54,

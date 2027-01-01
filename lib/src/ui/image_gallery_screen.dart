@@ -66,6 +66,7 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
   @override
   void initState() {
     super.initState();
+    MediaViewers.enter();
     _index = widget.initialIndex;
     _pageController = PageController(initialPage: _index);
     unawaited(_loadMode());
@@ -77,8 +78,7 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
     for (final c in _controllers.values) {
       c.dispose();
     }
-    unawaited(resetOrientation());
-    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+    unawaited(MediaViewers.leave());
     super.dispose();
   }
 
@@ -129,13 +129,25 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
   PhotoViewController _controllerFor(String path) =>
       _controllers.putIfAbsent(path, PhotoViewController.new);
 
-  /// Rotates the current image by a quarter turn ([dir] = 1 clockwise).
+  /// Rotates the current image by [dir] quarter turns (1 = clockwise) and
+  /// fits it to the screen again.
   void _rotate(int dir) {
     final path = _images[_index].path;
-    final t = ((_turns[path] ?? 0) + dir) % 4;
-    setState(() => _turns[path] = t);
-    _controllerFor(path).rotation = t * math.pi / 2;
+    setState(() => _turns[path] = ((_turns[path] ?? 0) + dir) % 4);
+    _controllerFor(path).reset();
     unawaited(_applyOrientation());
+  }
+
+  /// A two-finger twist snaps to the nearest quarter turn, so a pinch zoom
+  /// never leaves the photo slightly tilted.
+  void _snapTwist(String path) {
+    final c = _controllerFor(path);
+    final quarters = (c.rotation / (math.pi / 2)).round();
+    if (quarters % 4 != 0 && _images[_index].path == path) {
+      _rotate(quarters);
+    } else {
+      c.rotation = 0;
+    }
   }
 
   /// Resolves the preview's pixel size once, then re-evaluates orientation.
@@ -148,9 +160,12 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
       _sizes[path] =
           Size(info.image.width.toDouble(), info.image.height.toDouble());
       stream.removeListener(l);
-      if (mounted && _images[_index].path == path) {
-        unawaited(_applyOrientation());
-      }
+      // A cached image answers synchronously, i.e. during build.
+      scheduleMicrotask(() {
+        if (!mounted) return;
+        setState(() {});
+        if (_images[_index].path == path) unawaited(_applyOrientation());
+      });
     }, onError: (_, __) => stream.removeListener(l));
     stream.addListener(l);
   }
@@ -202,11 +217,13 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
           style: const TextStyle(fontSize: 15),
         ),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.rotate_left),
-            tooltip: 'Rotate left',
-            onPressed: () => _rotate(-1),
-          ),
+          // Portrait has no room for both next to the file name.
+          if (MediaQuery.orientationOf(context) == Orientation.landscape)
+            IconButton(
+              icon: const Icon(Icons.rotate_left),
+              tooltip: 'Rotate left',
+              onPressed: () => _rotate(-1),
+            ),
           IconButton(
             icon: const Icon(Icons.rotate_right),
             tooltip: 'Rotate right',
@@ -237,7 +254,7 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
       ),
       body: PhotoViewGallery.builder(
         pageController: _pageController,
-        // Two-finger twist rotates too; the buttons snap to 90°.
+        // Two-finger twist rotates too, see [_snapTwist].
         enableRotation: true,
         itemCount: _images.length,
         onPageChanged: (i) {
@@ -254,13 +271,35 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
             headers: widget.client.authHeaders,
           );
           _measure(item.path, provider);
-          return PhotoViewGalleryPageOptions(
-            imageProvider: provider,
+          final turns = _turns[item.path] ?? 0;
+          final size = _sizes[item.path] ?? Size.zero;
+          return PhotoViewGalleryPageOptions.customChild(
+            // The turned size, so that "contained" fits the turned photo.
+            childSize: size.isEmpty
+                ? null
+                : turns.isOdd
+                    ? size.flipped
+                    : size,
             controller: _controllerFor(item.path),
+            onScaleEnd: (_, __, ___) => _snapTwist(item.path),
             onTapUp: (_, __, ___) => _toggleChrome(),
             minScale: PhotoViewComputedScale.contained,
             maxScale: PhotoViewComputedScale.covered * 4,
             heroAttributes: PhotoViewHeroAttributes(tag: item.path),
+            child: RotatedBox(
+              quarterTurns: turns,
+              child: Image(
+                image: provider,
+                fit: BoxFit.contain,
+                gaplessPlayback: true,
+                frameBuilder: (_, child, frame, sync) => frame == null && !sync
+                    ? const Center(child: CircularProgressIndicator())
+                    : child,
+                errorBuilder: (_, __, ___) => const Center(
+                    child: Icon(Icons.broken_image,
+                        color: Colors.white54, size: 64)),
+              ),
+            ),
           );
         },
       ),

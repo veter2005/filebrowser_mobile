@@ -5,12 +5,22 @@ import 'dart:typed_data';
 
 import 'package:path_provider/path_provider.dart';
 
+import 'models.dart';
+
 /// Supplies the current upstream stream URL. Called again with
 /// `force: true` after a 401/403 so the caller can re-mint the view token.
 typedef StreamUrlProvider = Future<Uri> Function({bool force});
 
 /// Supplies fresh auth headers (renewing the JWT when close to expiry).
 typedef AuthHeadersProvider = Future<Map<String, String>> Function();
+
+/// Disk-cache key of a stream [url]: stable per file version. It excludes the
+/// per-session view token and includes [file]'s size and date, so a file
+/// replaced on the server is not mixed with cached chunks of the old one.
+String mediaCacheKey(Uri url, FbResource? file) {
+  final q = url.queryParameters;
+  return '${url.host}|${q['source']}|${q['file']}|${file?.size}|${file?.modified}';
+}
 
 /// Loopback HTTP proxy with a read-ahead disk cache for Quantum v2
 /// `/api/media/stream`.

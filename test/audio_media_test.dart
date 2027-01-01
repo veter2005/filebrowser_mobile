@@ -63,4 +63,9 @@ void main() {
     expect(mediaCacheKey(url('1'), file(5)),
         isNot(mediaCacheKey(url('1'), file(6))));
   });
+
+  test('pushRecent moves to the front, drops duplicates, caps the list', () {
+    expect(pushRecent(['/a', '/b', '/c'], '/b', 3), ['/b', '/a', '/c']);
+    expect(pushRecent(['/a', '/b', '/c'], '/d', 3), ['/d', '/a', '/b']);
+  });
 }

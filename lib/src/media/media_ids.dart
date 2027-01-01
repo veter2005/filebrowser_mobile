@@ -4,6 +4,7 @@
 /// paths are source-relative as used by the REST API.
 abstract final class MediaIds {
   static const resume = 'resume';
+  static const recentTab = 'recents';
   static const locked = 'locked';
 
   static String dir(String path) => 'dir:$path';

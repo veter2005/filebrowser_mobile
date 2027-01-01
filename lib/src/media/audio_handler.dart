@@ -23,7 +23,7 @@ import 'media_ids.dart';
 /// when it is replaced.
 class FbAudioHandler extends BaseAudioHandler with SeekHandler {
   FbAudioHandler._(this._prefs) {
-    _player.playbackEventStream.listen(_broadcast, onError: (Object e, _) {
+    _player.playbackEventStream.listen((_) => _broadcast(), onError: (Object e, _) {
       _error(e);
     });
     _player.processingStateStream.listen((s) {
@@ -59,6 +59,13 @@ class FbAudioHandler extends BaseAudioHandler with SeekHandler {
   MediaStreamProxy? _proxy;
   int _index = 0;
   int _generation = 0;
+
+  /// A track is being replaced. The player is briefly stopped then, but
+  /// reporting that would make Android Auto leave its player screen and drop
+  /// the foreground service, so clients see "loading" instead.
+  bool _switching = false;
+  bool _playAfterLoad = true;
+  Duration _loadStart = Duration.zero;
   DateTime _savedAt = DateTime(0);
 
   /// The raw player, for widgets that want its streams (position, buffered).
@@ -80,8 +87,9 @@ class FbAudioHandler extends BaseAudioHandler with SeekHandler {
   void attachClient(FileBrowserClient? client) {
     if (identical(client, _client)) return;
     final hadClient = _client != null;
-    _client = client;
+    // stop() first saves the position under the old client's source.
     if (client == null && hadClient) unawaited(stop());
+    _client = client;
     unawaited(_notifyBrowseChanged());
   }
 
@@ -92,10 +100,10 @@ class FbAudioHandler extends BaseAudioHandler with SeekHandler {
       _children.putIfAbsent(
           parentMediaId, () => BehaviorSubject.seeded(<String, dynamic>{}));
 
-  /// Makes connected browsers (Android Auto) re-query the root and recents.
+  /// Makes connected browsers (Android Auto) re-query every open folder.
   Future<void> _notifyBrowseChanged() async {
-    for (final id in [AudioService.browsableRootId, AudioService.recentRootId]) {
-      _children[id]?.add(<String, dynamic>{});
+    for (final c in _children.values) {
+      c.add(<String, dynamic>{});
     }
   }
 
@@ -122,6 +130,10 @@ class FbAudioHandler extends BaseAudioHandler with SeekHandler {
     if (client == null || i < 0 || i >= _tracks.length) return;
     final gen = ++_generation;
     _index = i;
+    _switching = true;
+    _playAfterLoad = true;
+    _loadStart = start;
+    _broadcast();
     final track = _tracks[i];
     mediaItem.add(queue.value[i]);
     unawaited(_loadArt(i));
@@ -155,8 +167,11 @@ class FbAudioHandler extends BaseAudioHandler with SeekHandler {
         final item = queue.value[i].copyWith(duration: duration);
         _replaceItem(i, item);
       }
+      _switching = false;
       _saveResume(force: true);
-      unawaited(_player.play());
+      _rememberFolder(MediaIds.parentPath(track.path));
+      if (_playAfterLoad) unawaited(_player.play());
+      _broadcast();
     } catch (e) {
       if (gen == _generation) _error(e);
     }
@@ -212,6 +227,7 @@ class FbAudioHandler extends BaseAudioHandler with SeekHandler {
   }
 
   void _error(Object e) {
+    _switching = false;
     playbackState.add(playbackState.value.copyWith(
       processingState: AudioProcessingState.error,
       errorMessage: '$e',
@@ -221,6 +237,11 @@ class FbAudioHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> play() async {
+    if (_switching) {
+      _playAfterLoad = true;
+      _broadcast();
+      return;
+    }
     // stop() closed the stream proxy: the old source is dead, load it again.
     if (_player.processingState == ProcessingState.idle && _tracks.isNotEmpty) {
       await _loadTrack(_index, start: _player.position);
@@ -230,7 +251,14 @@ class FbAudioHandler extends BaseAudioHandler with SeekHandler {
   }
 
   @override
-  Future<void> pause() => _player.pause();
+  Future<void> pause() async {
+    if (_switching) {
+      _playAfterLoad = false;
+      _broadcast();
+      return;
+    }
+    await _player.pause();
+  }
 
   @override
   Future<void> seek(Duration position) => _player.seek(position);
@@ -258,7 +286,8 @@ class FbAudioHandler extends BaseAudioHandler with SeekHandler {
   @override
   Future<void> stop() async {
     _generation++;
-    _saveResume(force: true);
+    if (!_switching) _saveResume(force: true);
+    _switching = false;
     await _player.stop();
     await _proxy?.close();
     _proxy = null;
@@ -269,8 +298,8 @@ class FbAudioHandler extends BaseAudioHandler with SeekHandler {
     await super.stop();
   }
 
-  void _broadcast(PlaybackEvent event) {
-    final playing = _player.playing;
+  void _broadcast() {
+    final playing = _switching ? _playAfterLoad : _player.playing;
     playbackState.add(playbackState.value.copyWith(
       controls: [
         MediaControl.skipToPrevious,
@@ -287,7 +316,9 @@ class FbAudioHandler extends BaseAudioHandler with SeekHandler {
         MediaAction.setRepeatMode,
       },
       androidCompactActionIndices: const [0, 1, 2],
-      processingState: const {
+      processingState: _switching
+          ? AudioProcessingState.loading
+          : const {
         ProcessingState.idle: AudioProcessingState.idle,
         ProcessingState.loading: AudioProcessingState.loading,
         ProcessingState.buffering: AudioProcessingState.buffering,
@@ -295,8 +326,9 @@ class FbAudioHandler extends BaseAudioHandler with SeekHandler {
         ProcessingState.completed: AudioProcessingState.completed,
       }[_player.processingState]!,
       playing: playing,
-      updatePosition: _player.position,
-      bufferedPosition: _player.bufferedPosition,
+      updatePosition: _switching ? _loadStart : _player.position,
+      bufferedPosition:
+          _switching ? _loadStart : _player.bufferedPosition,
       speed: _player.speed,
       queueIndex: _index,
     ));
@@ -387,7 +419,31 @@ class FbAudioHandler extends BaseAudioHandler with SeekHandler {
   static const _kResumeFile = 'audio_resume_file';
   static const _kResumePos = 'audio_resume_pos_ms';
 
-  void _maybeSavePosition(Duration _) => _saveResume();
+  void _maybeSavePosition(Duration _) {
+    if (!_switching) _saveResume();
+  }
+
+  // Paths are relative to a source, so the history is kept per source.
+  String _key(String key) => '$key:${_client?.source ?? ''}';
+
+  static const _kRecent = 'audio_recent_folders';
+  static const _maxRecent = 15;
+
+  /// Folders played last in the current source, newest first.
+  List<String> get recentFolders =>
+      _prefs.getStringList(_key(_kRecent)) ?? const [];
+
+  void _rememberFolder(String folder) {
+    final old = recentFolders;
+    if (old.isNotEmpty && old.first == folder) {
+      // Same album, next track: only the "Continue" title changes.
+      _children[MediaIds.recentTab]?.add(<String, dynamic>{});
+      return;
+    }
+    unawaited(_prefs.setStringList(
+        _key(_kRecent), pushRecent(old, folder, _maxRecent)));
+    unawaited(_notifyBrowseChanged());
+  }
 
   void _saveResume({bool force = false}) {
     if (_tracks.isEmpty) return;
@@ -397,19 +453,19 @@ class FbAudioHandler extends BaseAudioHandler with SeekHandler {
     }
     _savedAt = now;
     final path = _tracks[_index].path;
-    unawaited(_prefs.setString(_kResumeFolder, MediaIds.parentPath(path)));
-    unawaited(_prefs.setString(_kResumeFile, path));
-    unawaited(_prefs.setInt(_kResumePos, _player.position.inMilliseconds));
+    unawaited(_prefs.setString(_key(_kResumeFolder), MediaIds.parentPath(path)));
+    unawaited(_prefs.setString(_key(_kResumeFile), path));
+    unawaited(_prefs.setInt(_key(_kResumePos), _player.position.inMilliseconds));
   }
 
   ({String folder, String file, Duration position})? get resumePoint {
-    final folder = _prefs.getString(_kResumeFolder);
-    final file = _prefs.getString(_kResumeFile);
+    final folder = _prefs.getString(_key(_kResumeFolder));
+    final file = _prefs.getString(_key(_kResumeFile));
     if (folder == null || file == null) return null;
     return (
       folder: folder,
       file: file,
-      position: Duration(milliseconds: _prefs.getInt(_kResumePos) ?? 0),
+      position: Duration(milliseconds: _prefs.getInt(_key(_kResumePos)) ?? 0),
     );
   }
 
@@ -452,13 +508,26 @@ class FbAudioHandler extends BaseAudioHandler with SeekHandler {
       return const [
         MediaItem(
           id: MediaIds.locked,
-          title: 'Open FileBrowser on the phone',
+          title: 'Open Quantum Files on the phone',
           displaySubtitle: 'Unlock the app to browse your files',
           playable: false,
         ),
       ];
     }
     if (parentMediaId == AudioService.browsableRootId) {
+      // Android Auto shows these as tabs and hides playable root items.
+      return [
+        MediaItem(
+          id: MediaIds.dir('/'),
+          title: client.source ?? 'Files',
+          playable: false,
+        ),
+        if (recentFolders.isNotEmpty)
+          const MediaItem(
+              id: MediaIds.recentTab, title: 'Recent', playable: false),
+      ];
+    }
+    if (parentMediaId == MediaIds.recentTab) {
       final r = resumePoint;
       return [
         if (r != null)
@@ -468,11 +537,12 @@ class FbAudioHandler extends BaseAudioHandler with SeekHandler {
             album: MediaIds.name(r.folder),
             playable: true,
           ),
-        MediaItem(
-          id: MediaIds.dir('/'),
-          title: client.source ?? 'Files',
-          playable: false,
-        ),
+        for (final f in recentFolders)
+          MediaItem(
+            id: MediaIds.dir(f),
+            title: f == '/' ? client.source ?? 'Files' : MediaIds.name(f),
+            playable: false,
+          ),
       ];
     }
     final dir = MediaIds.dirPath(parentMediaId);
@@ -555,7 +625,6 @@ List<MediaItem> browseItems(List<FbResource> items) {
       MediaItem(
         id: MediaIds.file(f.path),
         title: trackTitleFromName(f.name),
-        album: MediaIds.parentName(f.path),
         playable: true,
       ),
   ];
@@ -567,3 +636,7 @@ String trackTitleFromName(String name) {
   final base = dot > 0 ? name.substring(0, dot) : name;
   return base.replaceAll('_', ' ');
 }
+
+/// [folder] moved to the front of [recent], without duplicates, at most [max].
+List<String> pushRecent(List<String> recent, String folder, int max) =>
+    [folder, ...recent.where((f) => f != folder)].take(max).toList();

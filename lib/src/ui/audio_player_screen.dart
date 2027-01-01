@@ -4,12 +4,11 @@ import 'dart:math' as math;
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../api/models.dart';
 import '../media/audio_handler.dart';
-import 'equalizer_screen.dart';
+import 'spectrum_view.dart';
 
 /// In-app view of the background audio player ([FbAudioHandler]): cover,
 /// tags, spectrum, transport and the queue. Playback keeps going after this
@@ -31,8 +30,9 @@ class AudioPlayerScreen extends StatefulWidget {
 }
 
 class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
-  final _spectrum = _Spectrum();
   final _listController = ScrollController();
+  // Keeps the visualizer running when rotation moves it in the tree.
+  final _spectrumKey = GlobalKey();
   late final FbAudioHandler _audio = context.read<FbAudioHandler>();
   final _subs = <StreamSubscription<dynamic>>[];
   int _lastIndex = -1;
@@ -40,9 +40,7 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
   @override
   void initState() {
     super.initState();
-    unawaited(_spectrum.start());
     _subs.add(_audio.playbackState.listen((s) {
-      _spectrum.playing = s.playing;
       final i = s.queueIndex ?? 0;
       if (i != _lastIndex) {
         _lastIndex = i;
@@ -56,7 +54,6 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
     for (final s in _subs) {
       unawaited(s.cancel());
     }
-    _spectrum.dispose();
     _listController.dispose();
     super.dispose();
   }
@@ -69,6 +66,28 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
       unawaited(_listController.animateTo(target,
           duration: const Duration(milliseconds: 250), curve: Curves.easeOut));
     });
+  }
+
+  /// Portrait: controls above the track list; landscape: side by side.
+  static Widget _layout({
+    required bool landscape,
+    required List<Widget> controls,
+    required Widget tracks,
+  }) {
+    if (!landscape) {
+      return Column(children: [
+        ...controls,
+        const Divider(height: 16),
+        Expanded(child: tracks),
+      ]);
+    }
+    return SafeArea(
+      child: Row(children: [
+        Expanded(child: Column(children: controls)),
+        const VerticalDivider(width: 16),
+        Expanded(child: tracks),
+      ]),
+    );
   }
 
   static String _fmt(Duration d) {
@@ -96,21 +115,19 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
             final loading = state.processingState ==
                     AudioProcessingState.loading ||
                 state.processingState == AudioProcessingState.buffering;
+            final landscape =
+                MediaQuery.orientationOf(context) == Orientation.landscape;
+            final spectrum = Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: SpectrumView(key: _spectrumKey, audio: _audio),
+            );
             return Scaffold(
               appBar: AppBar(
                 title: Text(queue.isEmpty ? '' : '${index + 1} / ${queue.length}'),
-                actions: [
-                  IconButton(
-                    tooltip: 'Equalizer',
-                    icon: const Icon(Icons.equalizer),
-                    onPressed: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                            builder: (_) => const EqualizerScreen())),
-                  ),
-                ],
               ),
-              body: Column(
-                children: [
+              body: _layout(
+                landscape: landscape,
+                controls: [
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
                     child: Row(
@@ -156,21 +173,14 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
                       ],
                     ),
                   ),
-                  SizedBox(
-                    height: 110,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 12),
-                      child: AnimatedBuilder(
-                        animation: _spectrum,
-                        builder: (_, __) => CustomPaint(
-                          size: Size.infinite,
-                          painter: _BarsPainter(
-                              _spectrum.bands, scheme.primary, scheme.tertiary),
-                        ),
-                      ),
+                  if (landscape)
+                    Expanded(child: spectrum)
+                  else
+                    SizedBox(
+                      height: (MediaQuery.sizeOf(context).height * 0.22)
+                          .clamp(70.0, 200.0),
+                      child: spectrum,
                     ),
-                  ),
                   if (state.processingState == AudioProcessingState.error)
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -209,6 +219,16 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       IconButton(
+                        tooltip: 'Shuffle',
+                        isSelected:
+                            state.shuffleMode != AudioServiceShuffleMode.none,
+                        icon: const Icon(Icons.shuffle),
+                        onPressed: () => _audio.setShuffleMode(
+                            state.shuffleMode == AudioServiceShuffleMode.none
+                                ? AudioServiceShuffleMode.all
+                                : AudioServiceShuffleMode.none),
+                      ),
+                      IconButton(
                         iconSize: 40,
                         tooltip: 'Previous',
                         icon: const Icon(Icons.skip_previous),
@@ -240,15 +260,29 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
                         iconSize: 40,
                         tooltip: 'Next',
                         icon: const Icon(Icons.skip_next),
-                        onPressed: index + 1 < queue.length
-                            ? _audio.skipToNext
-                            : null,
+                        onPressed: _audio.hasNext ? _audio.skipToNext : null,
+                      ),
+                      IconButton(
+                        tooltip: 'Repeat: ${state.repeatMode.name}',
+                        isSelected:
+                            state.repeatMode != AudioServiceRepeatMode.none,
+                        icon: Icon(
+                            state.repeatMode == AudioServiceRepeatMode.one
+                                ? Icons.repeat_one
+                                : Icons.repeat),
+                        onPressed: () => _audio.setRepeatMode(
+                            switch (state.repeatMode) {
+                          AudioServiceRepeatMode.none =>
+                            AudioServiceRepeatMode.all,
+                          AudioServiceRepeatMode.all =>
+                            AudioServiceRepeatMode.one,
+                          _ => AudioServiceRepeatMode.none,
+                        }),
                       ),
                     ],
                   ),
-                  const Divider(height: 16),
-                  Expanded(
-                    child: ListView.builder(
+                ],
+                tracks: ListView.builder(
                       controller: _listController,
                       itemCount: queue.length,
                       itemExtent: 56,
@@ -279,8 +313,6 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
                         );
                       },
                     ),
-                  ),
-                ],
               ),
             );
           },
@@ -288,99 +320,6 @@ class _AudioPlayerScreenState extends State<AudioPlayerScreen> {
       },
     );
   }
-}
-
-/// Spectrum source: real FFT bands from the native Visualizer when the
-/// RECORD_AUDIO permission is granted, else a decorative animation.
-class _Spectrum extends ChangeNotifier {
-  static const _methods = MethodChannel('filebrowser_mobile/visualizer');
-  static const _events = EventChannel('filebrowser_mobile/visualizer/fft');
-  static const count = 32;
-
-  List<double> bands = List.filled(count, 0);
-  bool playing = false;
-  bool _real = false;
-  bool _disposed = false;
-  StreamSubscription<dynamic>? _sub;
-  Timer? _fake;
-  final _rnd = math.Random();
-
-  Future<void> start() async {
-    try {
-      var ok = await _methods.invokeMethod<bool>('permission') ?? false;
-      for (var i = 0; !ok && i < 30 && !_disposed; i++) {
-        await Future<void>.delayed(const Duration(seconds: 1));
-        ok = await _methods.invokeMethod<bool>('granted') ?? false;
-      }
-      if (ok && !_disposed) {
-        _sub = _events.receiveBroadcastStream().listen((e) {
-          if (e is List) {
-            bands = e.map((x) => (x as num).toDouble()).toList();
-            _real = true;
-            notifyListeners();
-          }
-        });
-        ok = await _methods.invokeMethod<bool>('start') ?? false;
-      }
-      if (!ok) _startFake();
-    } catch (_) {
-      _startFake();
-    }
-  }
-
-  void _startFake() {
-    if (_disposed || _real) return;
-    var t = 0.0;
-    _fake = Timer.periodic(const Duration(milliseconds: 60), (_) {
-      t += 0.12;
-      bands = List.generate(count, (i) {
-        if (!playing) return bands[i] * 0.85;
-        final base = 0.55 + 0.35 * math.sin(t + i * 0.45);
-        return (base * (1 - i / (count * 1.6)) + _rnd.nextDouble() * 0.25)
-            .clamp(0.0, 1.0);
-      });
-      notifyListeners();
-    });
-  }
-
-  @override
-  void dispose() {
-    _disposed = true;
-    _fake?.cancel();
-    _sub?.cancel();
-    unawaited(_methods.invokeMethod('stop').catchError((_) {}));
-    super.dispose();
-  }
-}
-
-class _BarsPainter extends CustomPainter {
-  _BarsPainter(this.bands, this.low, this.high);
-  final List<double> bands;
-  final Color low;
-  final Color high;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (bands.isEmpty) return;
-    final w = size.width / bands.length;
-    final paint = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.bottomCenter,
-        end: Alignment.topCenter,
-        colors: [low, high],
-      ).createShader(Offset.zero & size);
-    for (var i = 0; i < bands.length; i++) {
-      final h = math.max(3.0, bands[i] * size.height);
-      final r = RRect.fromRectAndRadius(
-        Rect.fromLTWH(i * w + w * 0.15, size.height - h, w * 0.7, h),
-        const Radius.circular(3),
-      );
-      canvas.drawRRect(r, paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_BarsPainter old) => true;
 }
 
 /// Compact “now playing” bar for the browser while background audio plays.

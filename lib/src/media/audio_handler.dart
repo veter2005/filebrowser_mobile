@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:math' as math;
 
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
@@ -24,9 +23,6 @@ import 'media_ids.dart';
 /// when it is replaced.
 class FbAudioHandler extends BaseAudioHandler with SeekHandler {
   FbAudioHandler._(this._prefs) {
-    _player = AudioPlayer(
-      audioPipeline: AudioPipeline(androidAudioEffects: [equalizer, loudness]),
-    );
     _player.playbackEventStream.listen(_broadcast, onError: (Object e, _) {
       _error(e);
     });
@@ -45,6 +41,7 @@ class FbAudioHandler extends BaseAudioHandler with SeekHandler {
       config: const AudioServiceConfig(
         androidNotificationChannelId: 'filebrowser_mobile.audio',
         androidNotificationChannelName: 'Audio playback',
+        androidNotificationIcon: 'drawable/ic_stat_music',
         androidNotificationOngoing: false,
         androidStopForegroundOnPause: true,
         artDownscaleWidth: 512,
@@ -54,9 +51,7 @@ class FbAudioHandler extends BaseAudioHandler with SeekHandler {
   }
 
   final SharedPreferences _prefs;
-  late final AudioPlayer _player;
-  final equalizer = AndroidEqualizer();
-  final loudness = AndroidLoudnessEnhancer();
+  final _player = AudioPlayer();
 
   FileBrowserClient? _client;
   List<FbResource> _tracks = const [];
@@ -115,6 +110,8 @@ class FbAudioHandler extends BaseAudioHandler with SeekHandler {
   }) async {
     if (tracks.isEmpty) return;
     _tracks = List.unmodifiable(tracks);
+    _index = index.clamp(0, tracks.length - 1);
+    _resetOrder();
     queue.add([for (final t in _tracks) _itemFor(t)]);
     unawaited(_loadTags());
     await _loadTrack(index.clamp(0, _tracks.length - 1), start: start);
@@ -159,7 +156,6 @@ class FbAudioHandler extends BaseAudioHandler with SeekHandler {
         final item = queue.value[i].copyWith(duration: duration);
         _replaceItem(i, item);
       }
-      await _restoreEqualizer();
       _saveResume(force: true);
       unawaited(_player.play());
     } catch (e) {
@@ -167,9 +163,49 @@ class FbAudioHandler extends BaseAudioHandler with SeekHandler {
     }
   }
 
+  /// Play order as queue indices; shuffled with the current track first.
+  List<int> _order = const [];
+
+  void _resetOrder() {
+    _order = List.generate(_tracks.length, (i) => i);
+    if (playbackState.value.shuffleMode != AudioServiceShuffleMode.none) {
+      _order
+        ..remove(_index)
+        ..shuffle()
+        ..insert(0, _index);
+    }
+  }
+
+  /// Queue index [delta] steps away in play order, or null at the ends.
+  int? _step(int delta) {
+    if (_order.isEmpty) return null;
+    final i = _order.indexOf(_index) + delta;
+    if (i >= 0 && i < _order.length) return _order[i];
+    return playbackState.value.repeatMode == AudioServiceRepeatMode.all
+        ? _order[i % _order.length]
+        : null;
+  }
+
+  bool get hasNext => _step(1) != null;
+
+  @override
+  Future<void> setShuffleMode(AudioServiceShuffleMode shuffleMode) async {
+    playbackState.add(playbackState.value.copyWith(shuffleMode: shuffleMode));
+    _resetOrder();
+  }
+
+  @override
+  Future<void> setRepeatMode(AudioServiceRepeatMode repeatMode) async {
+    playbackState.add(playbackState.value.copyWith(repeatMode: repeatMode));
+  }
+
   Future<void> _onCompleted() async {
-    if (_index + 1 < _tracks.length) {
-      await _loadTrack(_index + 1);
+    final next = _step(1);
+    if (playbackState.value.repeatMode == AudioServiceRepeatMode.one) {
+      await _player.seek(Duration.zero);
+      unawaited(_player.play());
+    } else if (next != null) {
+      await _loadTrack(next);
     } else {
       await _player.pause();
       await _player.seek(Duration.zero);
@@ -186,8 +222,9 @@ class FbAudioHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> play() async {
-    if (_player.audioSource == null && _tracks.isNotEmpty) {
-      await _loadTrack(_index);
+    // stop() closed the stream proxy: the old source is dead, load it again.
+    if (_player.processingState == ProcessingState.idle && _tracks.isNotEmpty) {
+      await _loadTrack(_index, start: _player.position);
       return;
     }
     await _player.play();
@@ -201,16 +238,18 @@ class FbAudioHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> skipToNext() async {
-    if (_index + 1 < _tracks.length) await _loadTrack(_index + 1);
+    final next = _step(1);
+    if (next != null) await _loadTrack(next);
   }
 
   @override
   Future<void> skipToPrevious() async {
     // Like most players: restart the track unless we're near its start.
-    if (_player.position > const Duration(seconds: 3) || _index == 0) {
+    final previous = _step(-1);
+    if (_player.position > const Duration(seconds: 3) || previous == null) {
       await _player.seek(Duration.zero);
     } else {
-      await _loadTrack(_index - 1);
+      await _loadTrack(previous);
     }
   }
 
@@ -245,6 +284,8 @@ class FbAudioHandler extends BaseAudioHandler with SeekHandler {
         MediaAction.seekBackward,
         MediaAction.playFromMediaId,
         MediaAction.skipToQueueItem,
+        MediaAction.setShuffleMode,
+        MediaAction.setRepeatMode,
       },
       androidCompactActionIndices: const [0, 1, 2],
       processingState: const {
@@ -497,108 +538,6 @@ class FbAudioHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> onTaskRemoved() => stop();
-
-  // ---------------------------------------------------------------------------
-  // Equalizer (persisted; applied after each source load).
-
-  static const _kEqEnabled = 'eq_enabled';
-  static const _kEqGains = 'eq_gains';
-  static const _kLoudness = 'eq_loudness_db';
-
-  bool get equalizerEnabled => _prefs.getBool(_kEqEnabled) ?? false;
-  double get loudnessGain => _prefs.getDouble(_kLoudness) ?? 0;
-
-  Future<AndroidEqualizerParameters> get equalizerParameters =>
-      equalizer.parameters;
-
-  Future<void> setEqualizerEnabled(bool on) async {
-    await _prefs.setBool(_kEqEnabled, on);
-    await equalizer.setEnabled(on);
-    await loudness.setEnabled(on && loudnessGain > 0);
-  }
-
-  Future<void> setBandGain(int band, double gain) async {
-    final params = await equalizer.parameters;
-    await params.bands[band].setGain(gain);
-    await _prefs.setStringList(
-        _kEqGains, [for (final b in params.bands) b.gain.toStringAsFixed(2)]);
-  }
-
-  Future<void> setLoudness(double db) async {
-    await _prefs.setDouble(_kLoudness, db);
-    await loudness.setTargetGain(db);
-    await loudness.setEnabled(equalizerEnabled && db > 0);
-  }
-
-  /// Applies [preset] gains (dB by band centre frequency) to all bands.
-  Future<void> applyPreset(EqPreset preset) async {
-    final params = await equalizer.parameters;
-    for (var i = 0; i < params.bands.length; i++) {
-      final g = preset.gainAt(params.bands[i].centerFrequency)
-          .clamp(params.minDecibels, params.maxDecibels);
-      await params.bands[i].setGain(g);
-    }
-    await _prefs.setStringList(
-        _kEqGains, [for (final b in params.bands) b.gain.toStringAsFixed(2)]);
-  }
-
-  Future<void> _restoreEqualizer() async {
-    try {
-      final on = equalizerEnabled;
-      await equalizer.setEnabled(on);
-      final saved = _prefs.getStringList(_kEqGains);
-      if (saved != null) {
-        final params = await equalizer.parameters;
-        for (var i = 0; i < params.bands.length && i < saved.length; i++) {
-          final g = double.tryParse(saved[i]);
-          if (g != null) await params.bands[i].setGain(g);
-        }
-      }
-      await loudness.setTargetGain(loudnessGain);
-      await loudness.setEnabled(on && loudnessGain > 0);
-    } catch (_) {
-      // Effects unavailable on this device: play without them.
-    }
-  }
-}
-
-/// Built-in equalizer presets: gain in dB at a few anchor frequencies,
-/// interpolated on a log-frequency scale for whatever bands the device has.
-class EqPreset {
-  const EqPreset(this.id, this.anchors);
-
-  final String id;
-
-  /// (Hz, dB) pairs, ascending by frequency.
-  final List<(double, double)> anchors;
-
-  static const flat = EqPreset('flat', [(60, 0), (16000, 0)]);
-  static const bass = EqPreset('bass', [(60, 6), (230, 4), (910, 0), (16000, 0)]);
-  static const rock =
-      EqPreset('rock', [(60, 5), (230, 2), (910, -2), (3600, 2), (14000, 4)]);
-  static const pop =
-      EqPreset('pop', [(60, -1), (230, 2), (910, 4), (3600, 2), (14000, -1)]);
-  static const vocal =
-      EqPreset('vocal', [(60, -2), (230, 0), (910, 3), (3600, 4), (14000, 1)]);
-  static const classical =
-      EqPreset('classical', [(60, 4), (230, 2), (910, -1), (3600, 2), (14000, 3)]);
-  static const treble = EqPreset('treble', [(60, 0), (910, 0), (3600, 3), (14000, 6)]);
-
-  static const all = [flat, bass, rock, pop, vocal, classical, treble];
-
-  /// [centerFrequency] is what Android reports (Hz).
-  double gainAt(double centerFrequency) {
-    final f = math.log(math.max(centerFrequency, 1));
-    if (f <= math.log(anchors.first.$1)) return anchors.first.$2;
-    for (var i = 1; i < anchors.length; i++) {
-      final lo = math.log(anchors[i - 1].$1), hi = math.log(anchors[i].$1);
-      if (f <= hi) {
-        final t = (f - lo) / (hi - lo);
-        return anchors[i - 1].$2 + t * (anchors[i].$2 - anchors[i - 1].$2);
-      }
-    }
-    return anchors.last.$2;
-  }
 }
 
 /// Audio files of a listing, in name order (track-numbered names sort right).

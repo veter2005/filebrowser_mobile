@@ -52,20 +52,4 @@ void main() {
     expect(isAudioName('x.jpg'), isFalse);
     expect(isAudioName('flac'), isFalse);
   });
-
-  group('EqPreset', () {
-    test('flat is zero everywhere', () {
-      for (final f in [31.0, 1000.0, 16000.0]) {
-        expect(EqPreset.flat.gainAt(f), 0);
-      }
-    });
-
-    test('interpolates between anchors and clamps at the ends', () {
-      expect(EqPreset.bass.gainAt(20), 6);
-      expect(EqPreset.bass.gainAt(230), closeTo(4, 1e-9));
-      final mid = EqPreset.bass.gainAt(457); // between 230 (4) and 910 (0)
-      expect(mid, inExclusiveRange(0, 4));
-      expect(EqPreset.treble.gainAt(20000), 6);
-    });
-  });
 }

@@ -74,6 +74,24 @@ committed debug keystore (`android/app/debug.keystore`, standard public
 `android`/`android` credentials, **debug only**), so new builds install as
 updates. Release signing is unchanged (`key.properties`).
 
+### Android Auto
+
+- **Quantum Files** is a media app in the car: folders, queue, Recent.
+- **Quantum Video** is the same code built as a second package
+  (`com.filebrowser_quantum_mobile.video`) that shows the whole app, including
+  video, on the car screen. Android Auto allows it only while parked and needs
+  Android 17 and a car that supports parked video. It is separate because
+  Android Auto hides the parked UI of an app that is also a media app.
+
+  ```
+  flutter build apk -P carVideo=true
+  ```
+
+The video package keeps its own login, so sign in once on the phone. After a
+cold start the unlock prompt appears on the phone, not on the car screen.
+
+Sideloaded builds need "Unknown sources" in Android Auto's developer settings.
+
 ### Known issues and not done yet
 
 Details, the server contract and the media pipeline are in

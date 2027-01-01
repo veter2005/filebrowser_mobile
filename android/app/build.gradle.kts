@@ -19,6 +19,11 @@ val keystoreProperties = Properties().apply {
 }
 val hasReleaseSigning = keystorePropertiesFile.exists()
 
+// `flutter build apk -P carVideo=true` builds "Quantum Video", a second
+// package that shows the app, including video, on the Android Auto screen
+// while parked. See src/carVideo/AndroidManifest.xml.
+val carVideo = (findProperty("carVideo") as String?).toBoolean()
+
 android {
     namespace = "com.filebrowser_quantum_mobile"
     compileSdk = 37
@@ -38,6 +43,15 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        if (carVideo) applicationIdSuffix = ".video"
+    }
+
+    if (carVideo) {
+        sourceSets {
+            // Overlays for both build types; main already has INTERNET.
+            getByName("debug").manifest.srcFile("src/carVideo/AndroidManifest.xml")
+            getByName("release").manifest.srcFile("src/carVideo/AndroidManifest.xml")
+        }
     }
 
     signingConfigs {

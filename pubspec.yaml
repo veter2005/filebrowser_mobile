@@ -55,6 +55,7 @@ dependencies:
   just_audio: ^0.10.6
   audio_session: ^0.2.4
   rxdart: ^0.28.0
+  screen_brightness: ^2.1.12
 
 dev_dependencies:
   flutter_lints: ^6.0.0

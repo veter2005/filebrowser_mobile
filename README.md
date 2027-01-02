@@ -56,23 +56,25 @@ It was tested on a **Pixel 8 Pro (Android 17)** against a v2.1.0 server.
     track highlighted, tap to switch, previous/next, auto-advance;
   - album art, title, artist and album · year from
     `GET /api/media/metadata` (tags in the list, cover for the current track);
-  - a 32-band visual equalizer driven by the live FFT from Android's
-    `Visualizer`. It needs the RECORD_AUDIO permission, but nothing is recorded.
-    If the permission is denied it shows a decorative animation;
-  - background playback with lock-screen / notification controls (play/pause,
-    previous/next, seek, cover) via a native MediaSession and a
-    `mediaPlayback` foreground service; headset buttons work too.
+  - a visual equalizer: 48 bars with peak marks, drawn from the sound being
+    played. It needs the RECORD_AUDIO permission, but nothing is recorded;
+  - background playback with lock-screen / notification controls, shuffle,
+    repeat and a mini player; the position and recent folders are remembered.
+- **Video and photo viewers**: orientation follows the content or is locked by
+  hand, photos rotate in quarter turns, video has seek, volume and brightness
+  gestures and plays the next file of the folder.
 - **Source switching.** On multi-source servers, back at a source root opens
   the source selector instead of leaving the app. A leading app-bar button and
   a menu entry open it too, and the root breadcrumb shows the source name.
 
 ### Builds
 
-`.github/workflows/build-apk.yml` runs analyze and unit tests and uploads a
-debug APK artifact (`app-debug`) on every push. Debug builds are signed with a
-committed debug keystore (`android/app/debug.keystore`, standard public
-`android`/`android` credentials, **debug only**), so new builds install as
-updates. Release signing is unchanged (`key.properties`).
+`.github/workflows/build-apk.yml` runs analyze and unit tests and uploads debug
+APKs of both packages (artifact `app-debug`) on pushes to `main` and `fix/**`.
+Debug builds are signed with a committed debug keystore
+(`android/app/debug.keystore`, standard public `android`/`android` credentials,
+**debug only**), so new builds install as updates. Release signing is unchanged
+(`key.properties`).
 
 ### Android Auto
 
@@ -94,15 +96,17 @@ Each package keeps its own login, so sign in once in each on the phone. After
 a cold start the unlock prompt appears on the phone, not on the car screen.
 
 Sideloaded builds need "Unknown sources" in Android Auto's developer settings.
+Design, limits and head-unit testing: [docs/ANDROID_AUTO.md](docs/ANDROID_AUTO.md).
 
 ### Known issues and not done yet
 
 Details, the server contract and the media pipeline are in
 [docs/MEDIA.md](docs/MEDIA.md). Highest impact:
 
-- A headset media button with the player closed can crash the app.
+- A headset media button with the player closed has not been retested since the
+  audio service was replaced. No real car has been tested, only the DHU.
 - Search with `source:path` scope is not verified against v1 servers.
-- The audio player and media session have no tests. `targetSdk` is still 36.
+- Audio playback and the media session have no tests. `targetSdk` is still 36.
 
 ## Install
 
@@ -244,6 +248,11 @@ lib/
       transfer_service.dart      # background_downloader wrapper + updates
       upload_source.dart         # upload from a file path or a content URI
       chunked_upload_task.dart   # resumable chunked uploads (ChunkReader)
+    media/                       # fork
+      audio_handler.dart         # background audio service + car browsing
+      media_ids.dart             # media browser ids
+      orientation.dart           # orientation modes of the viewers
+      spectrum.dart              # visual equalizer maths
     ui/
       login_screen.dart          # first-run setup, biometric lock, SourceSelectScreen
       browser_screen.dart        # directory browser
@@ -263,7 +272,8 @@ lib/
       transfers_screen.dart      # live upload/download progress
       image_gallery_screen.dart  # zoomable photo viewer
       video_player_screen.dart   # in-app video playback (via media proxy)
-      audio_player_screen.dart   # audio player: playlist, tags, visualizer (fork)
+      audio_player_screen.dart   # audio player UI + mini player (fork)
+      spectrum_view.dart         # visual equalizer bars (fork)
       text_viewer_screen.dart    # selectable monospace text preview
       error_display.dart         # copyable error view + retry
 ```
@@ -276,6 +286,7 @@ lib/
 | `cached_network_image`    | Gallery thumbnails / image caching                    |
 | `photo_view`              | Zoomable image viewer                                  |
 | `video_player` + `chewie` | In-app video playback                                 |
+| `audio_service` + `just_audio` | Background audio, media session, car browsing    |
 | `flutter_secure_storage`  | Keystore-backed credential storage                    |
 | `local_auth`              | Biometric / device-credential unlock                  |
 | `background_downloader`   | Foreground-service uploads/downloads + notifications; folder picker (tree URI) |

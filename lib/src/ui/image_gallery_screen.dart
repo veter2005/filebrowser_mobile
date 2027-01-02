@@ -44,6 +44,17 @@ class ImageGalleryScreen extends StatefulWidget {
   State<ImageGalleryScreen> createState() => _ImageGalleryScreenState();
 }
 
+/// Drops zoom and pan so the photo is fitted again on the next layout.
+///
+/// [PhotoViewController.reset] alone leaves the scale state at "zoomed out",
+/// and photo_view then ignores every later change of the screen or photo size.
+@visibleForTesting
+void refitPhoto(
+    PhotoViewController controller, PhotoViewScaleStateController scaleState) {
+  controller.reset();
+  scaleState.setInvisibly(PhotoViewScaleState.initial);
+}
+
 class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
   late final PageController _pageController;
   late int _index;
@@ -55,6 +66,7 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
   /// Manual quarter turns per image path (0..3), and their controllers.
   final Map<String, int> _turns = {};
   final Map<String, PhotoViewController> _controllers = {};
+  final Map<String, PhotoViewScaleStateController> _scaleStates = {};
 
   /// Decoded preview size per path, for orientation by aspect ratio.
   final Map<String, Size> _sizes = {};
@@ -76,6 +88,9 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
   void dispose() {
     _pageController.dispose();
     for (final c in _controllers.values) {
+      c.dispose();
+    }
+    for (final c in _scaleStates.values) {
       c.dispose();
     }
     unawaited(MediaViewers.leave());
@@ -129,17 +144,15 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
   PhotoViewController _controllerFor(String path) =>
       _controllers.putIfAbsent(path, PhotoViewController.new);
 
+  PhotoViewScaleStateController _scaleStateFor(String path) =>
+      _scaleStates.putIfAbsent(path, PhotoViewScaleStateController.new);
+
   /// Rotates the current image by [dir] quarter turns (1 = clockwise) and
   /// fits it to the screen again.
   void _rotate(int dir) {
     final path = _images[_index].path;
     setState(() => _turns[path] = ((_turns[path] ?? 0) + dir) % 4);
-    final controller = _controllerFor(path)..reset();
-    // Again once the turned size is laid out: the first reset is fitted to
-    // the old one, which shows where the screen itself can't turn (a car).
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) controller.reset();
-    });
+    refitPhoto(_controllerFor(path), _scaleStateFor(path));
     unawaited(_applyOrientation());
   }
 
@@ -291,6 +304,7 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
                     ? size.flipped
                     : size,
             controller: _controllerFor(item.path),
+            scaleStateController: _scaleStateFor(item.path),
             onScaleEnd: (_, __, ___) => _snapTwist(item.path),
             onTapUp: (_, __, ___) => _toggleChrome(),
             minScale: PhotoViewComputedScale.contained,

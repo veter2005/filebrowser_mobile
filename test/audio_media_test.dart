@@ -43,6 +43,21 @@ void main() {
     expect(items[2].id, 'file:/M/A.flac');
   });
 
+  test('searchItems: v2 paths without a slash become source-absolute', () {
+    final items = searchItems([
+      FbSearchResult(path: 'Music/Test/02_tone1k.mp3', isDir: false),
+      FbSearchResult(path: 'Music/Test/', isDir: true),
+      FbSearchResult(path: '/Music/old.flac', isDir: false),
+      FbSearchResult(path: 'Music/cover.jpg', isDir: false),
+    ]);
+    expect(items.map((i) => i.id), [
+      'file:/Music/Test/02_tone1k.mp3',
+      'dir:/Music/Test/',
+      'file:/Music/old.flac',
+    ]);
+    expect(items.first.album, 'Test');
+  });
+
   test('trackTitleFromName strips extension and underscores', () {
     expect(trackTitleFromName('01_Intro.flac'), '01 Intro');
     expect(trackTitleFromName('noext'), 'noext');

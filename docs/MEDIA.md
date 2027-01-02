@@ -67,6 +67,12 @@ all clients of it, so closing the screen does not stop the music.
   for the current track. File names are used when tags are missing.
 - **Resume and Recent**: kept per source in `SharedPreferences`, position saved
   every 5 s, up to 15 recent folders.
+- **Play with an empty queue** (headset button, car, possibly a cold start)
+  continues the last track, or stops the service when the app is locked or has
+  no history. Otherwise an empty foreground notification stays.
+- **Search** for the car: v2 returns paths without a leading slash, while
+  listings have one; `searchItems()` normalises them. Queries under three
+  characters are answered with 400, so they are not sent.
 - **After `stop()`** the proxy is closed and the old source is dead; `play()`
   loads the track again.
 
@@ -103,6 +109,12 @@ because it stopped playback.
   of the photo or screen size. `test/photo_refit_test.dart` covers the phone
   and the car case.
 
+- **Photo source**: the server's large preview; if it fails (HEIC on a server
+  without ffmpeg), the original, decoded by Android at up to 4096 px. The grid
+  does not fall back, it shows the file name.
+- **Photo scale** is `photoFit`, slightly under "contained": at exactly
+  contained, rounding could make the first swipe a pan instead of a page turn.
+
 ## Builds and device testing
 
 - CI `integration` job boots Quantum **v2.1.0** (`tool/serve.sh`, seeded
@@ -132,10 +144,9 @@ Fixed: view token and JWT expiry, cache size while playing, loopback access
 (see above). `test/media_stream_proxy_test.dart` covers them against a fake
 range-only v2 server.
 
-1. **Media button with the player closed** crashed the old native service. That
-   service was replaced by `audio_service`; the case has not been retested.
-2. **Not tested on a device**: voice search, a real car, HEIC, HDR and 4K, the
-   equalizer and portrait photos on the phone (both checked on an emulator).
+1. **Not tested**: a real car, and a spoken query through Google Assistant. The
+   command it sends (`playFromSearch`) is tested on a phone.
+2. **No thumbnails for HEIC** in the grid when the server has no ffmpeg.
 3. **Search on v1**: `scope=<source>:<path>` is v2 syntax; v1 is untested.
 4. **`RECORD_AUDIO`** would need justification for Google Play.
 5. Tests cover the audio helpers (IDs, browse items, recent list, spectrum), not

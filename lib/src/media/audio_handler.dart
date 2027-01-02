@@ -242,6 +242,13 @@ class FbAudioHandler extends BaseAudioHandler with SeekHandler {
       _broadcast();
       return;
     }
+    // Play on a headset or in the car with nothing loaded, possibly right
+    // after Android started the app for it: continue the last track. When that
+    // is impossible (locked, no history) stop, or an empty notification stays.
+    if (_tracks.isEmpty) {
+      if (!await _resume()) await stop();
+      return;
+    }
     // stop() closed the stream proxy: the old source is dead, load it again.
     if (_player.processingState == ProcessingState.idle && _tracks.isNotEmpty) {
       await _loadTrack(_index, start: _player.position);
@@ -469,20 +476,29 @@ class FbAudioHandler extends BaseAudioHandler with SeekHandler {
     );
   }
 
-  /// Plays every audio file of [folder], starting at [file].
-  Future<void> playFolder(String folder, String? file,
+  /// Continues the last track. False when there is nothing to continue.
+  Future<bool> _resume() async {
+    final r = resumePoint;
+    if (_client == null || r == null) return false;
+    return playFolder(r.folder, r.file, start: r.position);
+  }
+
+  /// Plays every audio file of [folder], starting at [file]. False when the
+  /// folder has none.
+  Future<bool> playFolder(String folder, String? file,
       {Duration start = Duration.zero}) async {
     final client = _client;
-    if (client == null) return;
+    if (client == null) return false;
     final listing = await client.listDirectory(folder);
     final tracks = sortedAudio(listing.items);
-    if (tracks.isEmpty) return;
+    if (tracks.isEmpty) return false;
     var i = file == null ? 0 : tracks.indexWhere((t) => t.path == file);
     if (i < 0) {
       i = 0;
       start = Duration.zero;
     }
     await playTracks(tracks, i, start: start);
+    return true;
   }
 
   // ---------------------------------------------------------------------------
@@ -564,8 +580,7 @@ class FbAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> playFromMediaId(String mediaId,
       [Map<String, dynamic>? extras]) async {
     if (mediaId == MediaIds.resume) {
-      final r = resumePoint;
-      if (r != null) await playFolder(r.folder, r.file, start: r.position);
+      await _resume();
       return;
     }
     final file = MediaIds.filePath(mediaId);
@@ -580,29 +595,28 @@ class FbAudioHandler extends BaseAudioHandler with SeekHandler {
   @override
   Future<void> playFromSearch(String query,
       [Map<String, dynamic>? extras]) async {
+    // "Play music" with no name arrives as an empty query.
+    if (query.trim().isEmpty) {
+      await _resume();
+      return;
+    }
     final results = await search(query, extras);
-    if (results.isEmpty) return;
-    await playFromMediaId(results.first.id);
+    // A hit may be a folder of photos: take the first one with music in it.
+    for (final r in results.take(5)) {
+      final file = MediaIds.filePath(r.id);
+      final folder =
+          file != null ? MediaIds.parentPath(file) : MediaIds.dirPath(r.id);
+      if (folder != null && await playFolder(folder, file)) return;
+    }
   }
 
   @override
   Future<List<MediaItem>> search(String query,
       [Map<String, dynamic>? extras]) async {
     final client = _client;
-    if (client == null || query.trim().isEmpty) return const [];
-    final hits = await client.search('/', query.trim());
-    return [
-      for (final h in hits)
-        if (h.isDir)
-          MediaItem(id: MediaIds.dir(h.path), title: h.name, playable: false)
-        else if (isAudioName(h.name))
-          MediaItem(
-            id: MediaIds.file(h.path),
-            title: trackTitleFromName(h.name),
-            album: MediaIds.parentName(h.path),
-            playable: true,
-          ),
-    ].take(50).toList();
+    // The server answers 400 to queries shorter than three characters.
+    if (client == null || query.trim().length < 3) return const [];
+    return searchItems(await client.search('/', query.trim()));
   }
 
   @override
@@ -628,6 +642,24 @@ List<MediaItem> browseItems(List<FbResource> items) {
         playable: true,
       ),
   ];
+}
+
+/// Folders and audio files among search [hits]. Quantum v2 returns paths
+/// without the leading slash that directory listings have.
+List<MediaItem> searchItems(List<FbSearchResult> hits) {
+  String abs(String path) => path.startsWith('/') ? path : '/$path';
+  return [
+    for (final h in hits)
+      if (h.isDir)
+        MediaItem(id: MediaIds.dir(abs(h.path)), title: h.name, playable: false)
+      else if (isAudioName(h.name))
+        MediaItem(
+          id: MediaIds.file(abs(h.path)),
+          title: trackTitleFromName(h.name),
+          album: MediaIds.parentName(abs(h.path)),
+          playable: true,
+        ),
+  ].take(50).toList();
 }
 
 /// File name without extension, underscores as spaces.

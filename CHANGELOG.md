@@ -5,6 +5,18 @@ All notable changes to this project are documented here. The release workflow
 version in `pubspec.yaml` is bumped on `main`, and uses the matching `## x.y.z`
 section of this file as the release notes.
 
+## 0.5.0
+
+- Background audio with lock-screen controls, shuffle, repeat and a mini
+  player; the last position and recent folders are remembered per source.
+- Visual equalizer with 48 bars, as on the TV client.
+- Android Auto: Quantum Files shows files, photos and video while parked; the
+  separate Quantum Music app browses and plays music while driving.
+- Video: orientation modes, seek/volume/brightness gestures, next file.
+- Photos: orientation by content, quarter-turn rotation that fits the screen.
+- The file grid adds columns on wide screens.
+- Filebrowser Quantum v2.1.0: streaming, search and uploads adapted.
+
 ## 0.4.1
 
 - Fix: "Upload folder" said "No files found" for a folder of photos. The

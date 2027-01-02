@@ -104,7 +104,11 @@ Pitfalls:
 - After reinstalling or clearing an app with the DHU connected, its first
   launch may be blocked (`BlockedAppStreamingActivity` in the log). Open it
   again.
-- `uiautomator dump` sees only the phone screen. For the car use screenshots.
+- The button at the bottom left toggles: from a full-screen app it opens the
+  dashboard, from the dashboard the app list. Take a screenshot before tapping,
+  or the tap lands on the map's destinations.
+- `uiautomator dump` sees only the phone screen and fails while the equalizer
+  or a video is moving. For the car use screenshots.
   `adb shell input -d <display>` types into the car app; the display id is in
   `dumpsys activity activities` and changes with every connection.
 - Installing over a running app restarts it locked. Someone has to confirm the

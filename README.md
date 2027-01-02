@@ -103,8 +103,7 @@ Design, limits and head-unit testing: [docs/ANDROID_AUTO.md](docs/ANDROID_AUTO.m
 Details, the server contract and the media pipeline are in
 [docs/MEDIA.md](docs/MEDIA.md). Highest impact:
 
-- A headset media button with the player closed has not been retested since the
-  audio service was replaced. No real car has been tested, only the DHU.
+- No real car has been tested, only the DHU.
 - Search with `source:path` scope is not verified against v1 servers.
 - Audio playback and the media session have no tests. `targetSdk` is still 36.
 

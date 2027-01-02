@@ -14,6 +14,12 @@ section of this file as the release notes.
   separate Quantum Music app browses and plays music while driving.
 - Video: orientation modes, seek/volume/brightness gestures, next file.
 - Photos: orientation by content, quarter-turn rotation that fits the screen.
+- HEIC and other photos open even when the server cannot make a preview.
+- One swipe always turns to the next photo.
+- Voice search in the car plays the file that was found, and "play music"
+  continues the last track.
+- Play on a headset continues the last track instead of leaving an empty
+  notification.
 - The file grid adds columns on wide screens.
 - Filebrowser Quantum v2.1.0: streaming, search and uploads adapted.
 

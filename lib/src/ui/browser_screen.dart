@@ -1381,11 +1381,15 @@ class _GalleryTile extends StatelessWidget {
             httpHeaders: client.authHeaders,
             fit: BoxFit.cover,
             placeholder: (_, __) => Container(color: surface),
-            errorWidget: (_, __, ___) => Container(
-              color: surface,
-              child: Icon(item.isVideo ? Icons.movie : Icons.broken_image,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant),
-            ),
+            // No preview on the server: a video has its caption below, a
+            // photo needs its name here.
+            errorWidget: (_, __, ___) => item.isVideo
+                ? Container(
+                    color: surface,
+                    child: Icon(Icons.movie,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant),
+                  )
+                : _labelled(surface, Icons.image, item.name),
           ),
           if (item.isVideo)
             const Center(

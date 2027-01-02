@@ -44,6 +44,12 @@ class ImageGalleryScreen extends StatefulWidget {
   State<ImageGalleryScreen> createState() => _ImageGalleryScreenState();
 }
 
+/// Fits the photo a hair inside the screen. At exactly "contained" rounding
+/// can make it wider than the screen by a fraction of a pixel; photo_view then
+/// takes the first swipe as panning and the page does not turn.
+@visibleForTesting
+final photoFit = PhotoViewComputedScale.contained * 0.9999;
+
 /// Drops zoom and pan so the photo is fitted again on the next layout.
 ///
 /// [PhotoViewController.reset] alone leaves the scale state at "zoomed out",
@@ -70,6 +76,10 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
 
   /// Decoded preview size per path, for orientation by aspect ratio.
   final Map<String, Size> _sizes = {};
+
+  /// Images the server cannot preview (HEIC without ffmpeg): the original is
+  /// shown instead, Android decodes it.
+  final Set<String> _noPreview = {};
   OrientationMode _mode = OrientationMode.auto;
   bool _chrome = true;
 
@@ -188,6 +198,32 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
     stream.addListener(l);
   }
 
+  ImageProvider _providerFor(String path) {
+    final original = _noPreview.contains(path);
+    final client = widget.client;
+    final provider = CachedNetworkImageProvider(
+      (original
+              ? client.rawUri(path, inline: true)
+              : client.previewUri(path, size: 'large'))
+          .toString(),
+      headers: client.authHeaders,
+    );
+    // Originals have any size; cap what is decoded into memory.
+    return original
+        ? ResizeImage(provider,
+            width: 4096, height: 4096, policy: ResizeImagePolicy.fit)
+        : provider;
+  }
+
+  /// Called from the error builder, i.e. during build.
+  void _useOriginal(String path) {
+    if (_noPreview.contains(path)) return;
+    scheduleMicrotask(() {
+      if (!mounted || !_noPreview.add(path)) return;
+      setState(() => _sizes.remove(path));
+    });
+  }
+
   void _toggleChrome() {
     setState(() => _chrome = !_chrome);
     unawaited(SystemChrome.setEnabledSystemUIMode(
@@ -289,10 +325,7 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
             const Center(child: CircularProgressIndicator()),
         builder: (context, i) {
           final item = _images[i];
-          final provider = CachedNetworkImageProvider(
-            widget.client.previewUri(item.path, size: 'large').toString(),
-            headers: widget.client.authHeaders,
-          );
+          final provider = _providerFor(item.path);
           _measure(item.path, provider);
           final turns = _turns[item.path] ?? 0;
           final size = _sizes[item.path] ?? Size.zero;
@@ -307,7 +340,8 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
             scaleStateController: _scaleStateFor(item.path),
             onScaleEnd: (_, __, ___) => _snapTwist(item.path),
             onTapUp: (_, __, ___) => _toggleChrome(),
-            minScale: PhotoViewComputedScale.contained,
+            initialScale: photoFit,
+            minScale: photoFit,
             maxScale: PhotoViewComputedScale.covered * 4,
             heroAttributes: PhotoViewHeroAttributes(tag: item.path),
             child: RotatedBox(
@@ -319,9 +353,16 @@ class _ImageGalleryScreenState extends State<ImageGalleryScreen> {
                 frameBuilder: (_, child, frame, sync) => frame == null && !sync
                     ? const Center(child: CircularProgressIndicator())
                     : child,
-                errorBuilder: (_, __, ___) => const Center(
-                    child: Icon(Icons.broken_image,
-                        color: Colors.white54, size: 64)),
+                errorBuilder: (_, __, ___) {
+                  final failed = _noPreview.contains(item.path);
+                  _useOriginal(item.path);
+                  return Center(
+                    child: failed
+                        ? const Icon(Icons.broken_image,
+                            color: Colors.white54, size: 64)
+                        : const CircularProgressIndicator(),
+                  );
+                },
               ),
             ),
           );
